@@ -37,7 +37,11 @@ contract RailTest is FilecoinPayTest {
         emit FilecoinPayV2.RailTerminated(rail, terminator);
     }
 
-    function expectDisbursed(address operator, address from, address recipient, uint256 fee, uint256 net) internal {
+    function expectDisbursed(RailId rail, address operator, address from, address recipient, uint256 fee, uint256 net)
+        internal
+    {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailDisbursed(rail, fee + net);
         vm.expectEmit(address(payments));
         emit IERC6909.Transfer(operator, from, address(auction), NATIVE_TOKEN, fee);
         vm.expectEmit(address(payments));
@@ -150,7 +154,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(state.available, 0);
 
         expectSettled(rail, fiftyAt + 1, 50);
-        expectDisbursed(address(this), alice, bob, 1, 49);
+        expectDisbursed(rail, address(this), alice, bob, 1, 49);
         settledUpTo = payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
         assertEq(settledUpTo, fiftyAt + 1);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
@@ -169,7 +173,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
 
         expectSettled(rail, fiftyAt + 10, 450);
-        expectDisbursed(address(this), alice, bob, 9, 441);
+        expectDisbursed(rail, address(this), alice, bob, 9, 441);
         expectRateSet(rail, 0);
         payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 0);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
@@ -278,7 +282,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(carol, NATIVE_TOKEN), 400, "the sweep leaves what the rail accrued");
 
         expectSettled(rail, fiftyAt + 2, 100);
-        expectDisbursed(address(this), alice, bob, 2, 98);
+        expectDisbursed(rail, address(this), alice, bob, 2, 98);
         assertEq(payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN), fiftyAt + 2);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 98);
         assertFees(2);
@@ -380,8 +384,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
 
-        vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(address(this), alice, bob, NATIVE_TOKEN, 25);
+        expectDisbursed(rail, address(this), alice, bob, 0, 25);
         payments.disburse(alice, bob, nonce, NATIVE_TOKEN, 25);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 25);
@@ -437,7 +440,7 @@ contract RailTest is FilecoinPayTest {
         vm.expectRevert(FilecoinPayV2.InsufficientBalance.selector);
         payments.lock(alice, bob, nonce, NATIVE_TOKEN, 5);
 
-        expectDisbursed(address(this), alice, bob, 0, 5);
+        expectDisbursed(railId, address(this), alice, bob, 0, 5);
         payments.disburse(alice, bob, nonce, NATIVE_TOKEN, 5);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 5);
         assertFees(0);
@@ -446,7 +449,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 10);
 
         expectSettled(railId, fiftyAt + 2, 80);
-        expectDisbursed(address(this), alice, bob, 1, 79);
+        expectDisbursed(railId, address(this), alice, bob, 1, 79);
         expectRateSet(railId, 5);
         payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 5);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 10);
@@ -462,9 +465,9 @@ contract RailTest is FilecoinPayTest {
 
         // settling covers two of the three blocks, and the lockup covers the third exactly
         expectSettled(railId, fiftyAt + 4, 10);
-        expectDisbursed(address(this), alice, bob, 0, 10);
+        expectDisbursed(railId, address(this), alice, bob, 0, 10);
         expectTerminated(railId, address(this));
-        expectDisbursed(address(this), alice, bob, 0, 5);
+        expectDisbursed(railId, address(this), alice, bob, 0, 5);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the lockup went to the debt, not back");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 99, "every deposited attoFIL left alice");
@@ -493,9 +496,9 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
 
         expectSettled(rail, start + 3, 150);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         expectTerminated(rail, address(this));
-        expectDisbursed(address(this), alice, bob, 1, 49);
+        expectDisbursed(rail, address(this), alice, bob, 1, 49);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
@@ -525,9 +528,9 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
 
         expectSettled(rail, start + 3, 150);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         expectTerminated(rail, alice);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         vm.prank(alice);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
@@ -558,9 +561,9 @@ contract RailTest is FilecoinPayTest {
         bytes memory script = newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
 
         expectSettled(rail, start + 3, 150);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         expectTerminated(rail, alice);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         vm.prank(alice);
         payments.executeScript(script);
 
@@ -592,9 +595,9 @@ contract RailTest is FilecoinPayTest {
         bytes memory script = newScript().sudo(alice).setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
 
         expectSettled(rail, start + 3, 150);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         expectTerminated(rail, alice);
-        expectDisbursed(address(this), alice, bob, 3, 147);
+        expectDisbursed(rail, address(this), alice, bob, 3, 147);
         payments.executeScript(script);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
@@ -623,9 +626,9 @@ contract RailTest is FilecoinPayTest {
         // 280 funds five whole blocks, leaving three owed against a lockup of 20
         vm.roll(start + 8);
         expectSettled(rail, start + 5, 250);
-        expectDisbursed(address(this), alice, bob, 5, 245);
+        expectDisbursed(rail, address(this), alice, bob, 5, 245);
         expectTerminated(rail, address(this));
-        expectDisbursed(address(this), alice, bob, 0, 20);
+        expectDisbursed(rail, address(this), alice, bob, 0, 20);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 265, "250 settled plus the whole lockup");
@@ -657,7 +660,7 @@ contract RailTest is FilecoinPayTest {
         payments.executeScript(ALL & ~CREATE_RAIL, script);
 
         expectSettled(rail, start + 2, 100);
-        expectDisbursed(address(this), alice, bob, 2, 98);
+        expectDisbursed(rail, address(this), alice, bob, 2, 98);
         expectTerminated(rail, address(this));
         payments.executeScript(script);
 
@@ -694,7 +697,7 @@ contract RailTest is FilecoinPayTest {
 
         vm.roll(start + 2);
         expectSettled(rail, start + 2, 100);
-        expectDisbursed(address(this), alice, bob, 2, 98);
+        expectDisbursed(rail, address(this), alice, bob, 2, 98);
         expectTerminated(rail, alice);
         vm.prank(alice);
         payments.executeScript(script);
@@ -727,13 +730,14 @@ contract RailTest is FilecoinPayTest {
 
         vm.roll(createdAt + span);
         uint256 accrued = uint256(rate) * span;
+        uint128 fee = uint128(accrued / 50);
         expectSettled(rail, createdAt + span, accrued);
+        expectDisbursed(rail, address(this), alice, alice, fee, accrued - fee);
         payments.settleRail(address(this), alice, alice, 0, NATIVE_TOKEN);
 
         uint256 peak = uint256(supply) + accrued;
         assertEq(peak, (1 << 127) + (1 << 126) - (1 << 38), "three quarters of uint128");
         assertLt(peak, 1 << 128, "the credit did not wrap");
-        uint128 fee = uint128(accrued / 50);
         assertCheckpoint(alice, uint128(peak - fee), rate, uint40(createdAt));
         assertFees(fee);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), supply - fee, "the drain matches the credit");

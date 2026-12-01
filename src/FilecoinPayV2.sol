@@ -266,7 +266,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             } else {
                 stream.state = loadedStream;
                 if (amount > 0) {
-                    _creditWithFee(recipient, operator, from, token, amount);
+                    _creditWithFee(stream, recipient, operator, from, token, amount);
                 }
             }
         }
@@ -360,7 +360,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         account.latest = scratch;
         delete stream.state;
         if (paid > 0) {
-            _creditWithFee(recipient, operator, from, token, paid);
+            _creditWithFee(stream, recipient, operator, from, token, paid);
         }
     }
 
@@ -421,7 +421,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint128 amount
     ) internal {
         stream.state.available -= amount;
-        _creditWithFee(recipient, operator, from, token, uint256(amount));
+        _creditWithFee(stream, recipient, operator, from, token, uint256(amount));
     }
 
     error Exists();
@@ -526,9 +526,17 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         USDFC = uint256(uint160(usdfc));
     }
 
-    function _creditWithFee(address recipient, address operator, address owner, uint256 token, uint256 amount)
-        internal
-    {
+    event RailDisbursed(RailId indexed railId, uint256 amount);
+
+    function _creditWithFee(
+        Stream storage stream,
+        address recipient,
+        address operator,
+        address owner,
+        uint256 token,
+        uint256 amount
+    ) internal {
+        emit RailDisbursed(stream.getRailId(), amount);
         uint256 wfil = WFIL;
         uint256 usdfc = USDFC;
         uint256 fee;

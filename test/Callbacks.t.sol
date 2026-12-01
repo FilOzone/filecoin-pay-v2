@@ -66,7 +66,9 @@ contract CallbacksTest is FilecoinPayTest {
         emit IERC6909.Transfer(address(this), from, to, NATIVE_TOKEN, amount);
     }
 
-    function expectDisbursed(address from, address recipient, uint256 fee, uint256 net) internal {
+    function expectDisbursed(RailId railId, address from, address recipient, uint256 fee, uint256 net) internal {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailDisbursed(railId, fee + net);
         expectNativeTransfer(from, address(auction), fee);
         expectNativeTransfer(from, recipient, net);
     }
@@ -197,7 +199,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.roll(createdAt + 5);
         mockScript = newScript().unlock(5).disburseAll().build();
         expectSettleRail(railId, createdAt + 4, createdAt + 5, 15, 5);
-        expectNativeTransfer(alice, bob, 15);
+        expectDisbursed(railId, alice, bob, 0, 15);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 485);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 15);
@@ -205,7 +207,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.roll(createdAt + 6);
         mockScript = newScript().disburse(2).build();
         expectSettleRail(railId, createdAt + 5, createdAt + 6, 0, 5);
-        expectNativeTransfer(alice, bob, 2);
+        expectDisbursed(railId, alice, bob, 0, 2);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 17);
         assertEq(payments.getRail(railId).available, 3);
@@ -258,7 +260,7 @@ contract CallbacksTest is FilecoinPayTest {
 
         uint256 createdAt = vm.getBlockNumber();
         RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
-        payments.createRail(alice, bob, other, NATIVE_TOKEN);
+        RailId otherId = payments.createRail(alice, bob, other, NATIVE_TOKEN);
 
         vm.deal(alice, 100);
         vm.prank(alice);
@@ -272,8 +274,8 @@ contract CallbacksTest is FilecoinPayTest {
         // 100 at 15 a block runs out at createdAt + 6, where this rail stops settling
         vm.roll(createdAt + 20);
         mockScript = newScript().transfer(alice, 200).setRail(alice, bob, other).setRate(5).build();
-        expectDisbursed(alice, bob, 2, 98);
-        expectDisbursed(alice, bob, 1, 59);
+        expectDisbursed(otherId, alice, bob, 2, 98);
+        expectDisbursed(railId, alice, bob, 1, 59);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
