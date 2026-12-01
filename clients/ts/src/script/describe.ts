@@ -24,8 +24,10 @@ type Shown<T> = { [K in keyof T]: K extends 'amount' | 'rate' ? string : T[K] }
 
 const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   pop: () => 'Close the current block.',
-  push: () => 'Open a block; changes to the account, token, and rail made inside it are undone at the matching pop.',
-  reset: () => 'Restore the account, token, and rail to what they were when the current block started.',
+  push: () =>
+    'Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).',
+  reset: () =>
+    'Restore the current account, permissions, selected token, and selected rail to what they were when the current block started.',
   sudo: ({ who }) =>
     `Act as ${who}, using the permissions it granted to the current account, up to those the script holds.`,
   setToken: ({ token }) => (token === NATIVE_TOKEN ? 'Select native FIL.' : `Select token ${token}.`),
@@ -59,9 +61,10 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   lock: ({ amount }) => `Move ${amount} from the payer's balance into the selected rail's lockup.`,
   unlock: ({ amount }) => `Move ${amount} from the selected rail's lockup back to the payer's balance.`,
   setAvailable: ({ amount }) => `Lock or unlock funds so the selected rail's lockup becomes exactly ${amount}.`,
-  terminateRail: () => 'Terminate the selected rail, acting as its operator.',
+  terminateRail: () =>
+    "Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.",
   terminateRailBy: ({ operator }) =>
-    `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator.`,
+    `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.`,
 }
 
 /**
@@ -76,19 +79,29 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
  * not run and still described, with raw amounts: they are not passed to
  * `formatAmount`. The result has one entry per decoded op.
  *
+ * A `deposit` or `depositTo` that runs on native FIL is described as
+ * reverting.
+ *
+ * The script is described as `executeScript` runs it, starting on native FIL.
+ * A script an operator returns from its settlement callback starts on the
+ * rail's token, so the token passed to `formatAmount` and the native-FIL
+ * deposit note do not apply to it.
+ *
  * @param script - The script bytes, as built by `createScript`.
  * @param options.formatAmount - Formats every amount and rate operand. `token` is the token selected
- * when the op runs, `NATIVE_TOKEN` for native FIL. Defaults to the raw integer.
+ * when the op runs, checksummed, or `NATIVE_TOKEN` for native FIL: compare it with viem's
+ * `isAddressEqual`, not `===`. Defaults to the raw integer.
  * @returns One sentence per decoded op, in script order. An empty script gives `[]`.
  * @throws A {@link ScriptError} where `decodeScript` does.
  *
  * @example
  * ```ts
  * import { describeScript } from '@filoz/filecoin-pay-v2/script'
- * import { formatUnits } from 'viem'
+ * import { formatUnits, isAddressEqual } from 'viem'
  *
  * describeScript(createScript().setToken(USDFC).setRate(1_000n).lock(5n * 10n ** 18n).build(), {
- *   formatAmount: (amount, token) => (token === USDFC ? `${formatUnits(amount, 18)} USDFC` : `${amount}`),
+ *   formatAmount: (amount, token) =>
+ *     isAddressEqual(token, USDFC) ? `${formatUnits(amount, 18)} USDFC` : `${amount}`,
  * })
  * // [
  * //   'Select token 0x….',
@@ -124,6 +137,9 @@ export function describeScript(
     else if (decoded.op === 'push') starts.push(token)
     else if (decoded.op === 'reset') token = starts[starts.length - 1]
     else if (decoded.op === 'pop') token = starts.pop() as Address
+    if ((decoded.op === 'deposit' || decoded.op === 'depositTo') && token === NATIVE_TOKEN) {
+      return `${sentence(options.formatAmount)} This reverts: native FIL is deposited by sending it as the transaction value.`
+    }
     return sentence(options.formatAmount)
   })
 }

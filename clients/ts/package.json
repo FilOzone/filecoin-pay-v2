@@ -34,9 +34,10 @@
     "dist/src"
   ],
   "scripts": {
-    "build": "tsc --build",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run --dir test",
     "lint": "biome check .",
+    "typecheck": "tsc",
     "lint:fix": "biome check --fix .",
     "generate:abi": "node scripts/generate-abi.mjs",
     "check:package": "publint && attw --pack --profile esm-only"

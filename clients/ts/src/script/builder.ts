@@ -11,21 +11,28 @@ import { type Op, type OperandType, type OperandValue, operandSize, ops } from '
  *
  * Every op method throws a {@link ScriptError} naming the op and the operand
  * when an integer is negative or exceeds its Solidity type, or when an address
- * is not valid.
+ * is not valid. Methods must be called on the builder: a detached one throws.
  *
  * A script starts with its sender as the current account, on native FIL, with
  * no rail selected.
  */
 export interface ScriptBuilder {
   /**
-   * Ends the block opened by the last `push`, restoring the state from before it.
+   * Ends the block opened by the last `push`, restoring the current account, permissions, selected
+   * token and selected rail from before it. Transfers and other state changes made inside remain.
    *
    * Outside any block it ends the script: the ops after it do not run.
    */
   pop(): ScriptBuilder
-  /** Opens a block. `sudo`, `setToken` and rail selections made inside it last until the matching `pop`. */
+  /**
+   * Opens a block. Changes to the current account, permissions, selected token and selected rail made
+   * inside it last until the matching `pop`. Transfers and other state changes are not rolled back.
+   */
   push(): ScriptBuilder
-  /** Restores the state the current block started with. */
+  /**
+   * Restores the current account, permissions, selected token and selected rail to what they were
+   * when the current block started. Transfers and other state changes remain.
+   */
   reset(): ScriptBuilder
   /**
    * Acts as `who` for the ops that follow, with the permissions `who` granted the current account
@@ -71,8 +78,11 @@ export interface ScriptBuilder {
    *
    * @param from - The payer.
    * @param recipient - The payee.
-   * @param nonce - A `uint64` that tells apart rails between the same parties.
-   * Set `FLAG_CALLBACK` to settle the rail through the operator's callback.
+   * @param nonce - A `uint64` that tells apart rails between the same parties. With `FLAG_CALLBACK`
+   * set, the rail settles through the operator, which must then be a contract implementing `IRailV2`.
+   * With any other operator the rail works only in the block it is created in: from the next block
+   * settling it, changing its rate and terminating it all revert, so it can never be closed and keeps
+   * draining the payer's balance at its rate. The operator can still unlock its lockup.
    */
   createRail(from: Address, recipient: Address, nonce: bigint): ScriptBuilder
   /**
@@ -131,12 +141,22 @@ export interface ScriptBuilder {
   unlock(amount: bigint): ScriptBuilder
   /** Locks or unlocks the difference, so that the selected rail's lockup is exactly `amount` (`uint128`). */
   setAvailable(amount: bigint): ScriptBuilder
-  /** Terminates the selected rail, as its operator. */
+  /**
+   * Terminates the selected rail, as its operator.
+   *
+   * Any debt the rail accrued after the payer's balance ran out is paid to its recipient from the
+   * lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the
+   * payer, the whole lockup is paid to the recipient. On a rail with `FLAG_CALLBACK`, the lockup
+   * includes settled amounts the operator has not disbursed, which return to the payer with the rest.
+   * In a script this needs the `CREATE_RAIL` permission.
+   */
   terminateRail(): ScriptBuilder
   /**
    * Terminates a rail the current account pays.
    *
-   * The selection supplies only the recipient and nonce: its payer is ignored.
+   * The rail's entire remaining lockup is paid to its recipient, even when nothing is owed: none
+   * returns to the payer. The selection supplies only the recipient and nonce: its payer is ignored.
+   * In a script this needs the `CREATE_RAIL` permission.
    *
    * @param operator - The rail's operator.
    */
@@ -162,26 +182,48 @@ type _MethodsMatchTable = Assert<Same<Signatures<OpMethods>, Signatures<Omit<Scr
  *
  * @example
  * ```ts
- * import { FLAG_CALLBACK } from '@filoz/filecoin-pay-v2'
  * import { createScript } from '@filoz/filecoin-pay-v2/script'
  *
  * const script = createScript()
  *   .setToken(USDFC)
- *   .createRail(payer, provider, FLAG_CALLBACK | 1n)
+ *   .createRail(payer, provider, 1n)
  *   .setRate(1_000n)
  *   .lock(500_000n)
  *   .build()
  * ```
  */
 export function createScript(): ScriptBuilder {
-  return builder('0x')
+  return builder(undefined)
 }
 
-function builder(script: Hex): ScriptBuilder {
-  const methods = Object.fromEntries(
-    ops.map((op) => [op.name, (...args: unknown[]) => builder(concat([script, encodeOp(op, args)]))])
-  ) as unknown as OpMethods
-  return { ...methods, build: () => script }
+// The encoded ops, newest first. Builders share their common prefix, so appending copies nothing.
+type Chunk = { prev: Chunk | undefined; hex: Hex }
+
+const methods = Object.freeze({
+  ...Object.fromEntries(
+    ops.map((op) => [
+      op.name,
+      function (this: unknown, ...args: unknown[]) {
+        return builder({ prev: lastOf(this, op.name), hex: encodeOp(op, args) })
+      },
+    ])
+  ),
+  build(this: unknown): Hex {
+    const chunks: string[] = []
+    for (let chunk = lastOf(this, 'build'); chunk; chunk = chunk.prev) chunks.push(chunk.hex.slice(2))
+    return `0x${chunks.reverse().join('')}`
+  },
+})
+
+function lastOf(self: unknown, method: string): Chunk | undefined {
+  if (!Object.prototype.isPrototypeOf.call(methods, self as object)) {
+    throw new ScriptError(`${method} must be called on the script builder, not as a detached function`)
+  }
+  return (self as { last: Chunk | undefined }).last
+}
+
+function builder(last: Chunk | undefined): ScriptBuilder {
+  return Object.freeze(Object.assign(Object.create(methods), { last }))
 }
 
 function encodeOp(op: Op, args: readonly unknown[]): Hex {

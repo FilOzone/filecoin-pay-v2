@@ -17,8 +17,9 @@ export type DecodedOp = {
 /**
  * Decodes a script into its ops.
  *
- * Decoding is stricter than the contract, which runs an unknown opcode as
- * `terminateRail` and reads a truncated op past the end of the script.
+ * Decoding is stricter than the contract, which reads a truncated op past the
+ * end of the script and runs an unknown opcode as `terminateRail`, without
+ * the `CREATE_RAIL` check that `terminateRail` needs in a script.
  *
  * Every op in the bytes is returned, including any after a `pop` outside a
  * block, which the contract never runs. The contract ignores those bytes

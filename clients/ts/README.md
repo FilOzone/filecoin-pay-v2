@@ -13,14 +13,13 @@ pnpm add @filoz/filecoin-pay-v2 viem
 ## Usage
 
 ```ts
-import { FLAG_CALLBACK } from '@filoz/filecoin-pay-v2'
 import { filecoinPayV2 } from '@filoz/filecoin-pay-v2/abi'
 import { createScript, decodeScript } from '@filoz/filecoin-pay-v2/script'
 import { encodeFunctionData } from 'viem'
 
 const script = createScript()
   .setToken(USDFC)
-  .createRail(payer, provider, FLAG_CALLBACK | 1n)
+  .createRail(payer, provider, 1n)
   .setRate(1_000n)
   .lock(500_000n)
   .build() // Hex
@@ -32,11 +31,18 @@ decodeScript(script)
 ```
 
 The builder is immutable: every method returns a new builder, so a partly built script can be reused.
+Methods must be called on the builder, not detached from it.
 Integers are `bigint` and are checked against the width of their Solidity type. Every error the package
 throws is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
 
-`decodeScript` throws on an unknown opcode and on a truncated op. The contract does neither: it runs an
-unknown opcode as `terminateRail` and reads a truncated op past the end of the script.
+`decodeScript` throws on an unknown opcode and on a truncated op. The contract does neither: it reads a
+truncated op past the end of the script, and runs an unknown opcode as `terminateRail` without the
+`CREATE_RAIL` check that `terminateRail` needs in a script.
+
+A rail whose nonce has `FLAG_CALLBACK` set settles through its operator, so the operator must be a
+contract implementing `IRailV2`. With any other operator the rail works only in the block it is created
+in: from the next block settling it, changing its rate and terminating it all revert, so it can never
+be closed and keeps draining the payer's balance at its rate. The operator can still unlock its lockup.
 
 ### Describing a script
 
@@ -46,7 +52,7 @@ unknown opcode as `terminateRail` and reads a truncated op past the end of the s
 describeScript(script)
 // [
 //   'Select token 0x….',
-//   'Create the rail from 0x… to 0x… with nonce 9223372036854775809 (FLAG_CALLBACK | 1) and select it, with the current account as operator, on the selected token.',
+//   'Create the rail from 0x… to 0x… with nonce 1 and select it, with the current account as operator, on the selected token.',
 //   "Set the selected rail's rate to 1000 per epoch.",
 //   "Move 500000 from the payer's balance into the selected rail's lockup.",
 // ]
@@ -56,12 +62,22 @@ It describes each op on its own and does not resolve the account or rail the op 
 are printed in full; they are shortened here. A `pop` outside any block ends the script: the ops
 after it are marked as not run and still described, with raw amounts, so the result has one entry per op.
 
+A nonce that carries `FLAG_CALLBACK` is printed whole, followed by its breakdown, such as
+`9223372036854775809 (FLAG_CALLBACK | 1)`. A `deposit` or `depositTo` that runs on native FIL is
+described as reverting.
+
+The script is described as `executeScript` runs it, starting on native FIL. A script an operator
+returns from its settlement callback starts on the rail's token, so the token passed to `formatAmount`
+and the native-FIL deposit note do not apply to it.
+
 Amounts and rates are raw integers unless you pass `formatAmount`, which also receives the token
-selected when the op runs (`NATIVE_TOKEN` for native FIL):
+selected when the op runs (`NATIVE_TOKEN` for native FIL). The token is checksummed, so compare it
+with `isAddressEqual`, not `===`:
 
 ```ts
 describeScript(script, {
-  formatAmount: (amount, token) => (token === USDFC ? `${formatUnits(amount, 18)} USDFC` : `${amount}`),
+  formatAmount: (amount, token) =>
+    isAddressEqual(token, USDFC) ? `${formatUnits(amount, 18)} USDFC` : `${amount}`,
 })
 // [..., "Set the selected rail's rate to 0.000000000000001 USDFC per epoch.", ...]
 ```
@@ -131,6 +147,7 @@ Solidity.
 ```sh
 pnpm install
 pnpm lint
+pnpm typecheck
 pnpm build
 pnpm test
 pnpm check:package

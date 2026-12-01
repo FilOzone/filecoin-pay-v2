@@ -22,18 +22,15 @@ const { cases } = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
 const A = '0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce'
 const B = '0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb'
 
-// The form both sides are compared in: addresses lowercased, integers as `bigint` whether the
-// vector writes them in decimal or hex. The op table says which operand is which.
-function normalize(decoded: { op: string; args: Record<string, unknown> }[]) {
-  return decoded.map(({ op, args }) => {
-    const types: Record<string, string> = Object.fromEntries(ops.find((entry) => entry.name === op)?.operands ?? [])
+// The vector's ops as `decodeScript` must return them: integers as `bigint`, addresses exactly as
+// written (EIP-55). The op table says which operand is which.
+function parse(vectorOps: VectorOp[]) {
+  return vectorOps.map(({ op, args }) => {
+    const operands = ops.find((entry) => entry.name === op)?.operands ?? []
     return {
       op,
       args: Object.fromEntries(
-        Object.entries(args).map(([name, value]) => [
-          name,
-          types[name] === 'address' ? String(value).toLowerCase() : BigInt(value as string | bigint),
-        ])
+        operands.map(([name, type]) => [name, type === 'address' ? args[name] : BigInt(args[name])])
       ),
     }
   })
@@ -60,7 +57,7 @@ describe('vectors', () => {
   })
 
   it.each(cases)('decodes $name', ({ ops, script }) => {
-    expect(normalize(decodeScript(script))).toEqual(normalize(ops))
+    expect(decodeScript(script)).toEqual(parse(ops))
   })
 
   it('cover every op in the table', () => {
@@ -76,6 +73,18 @@ describe('createScript', () => {
     expect(permissions(1n << 8n)).toBe('00')
     expect(permissions(Permissions.ALL)).toBe('ff')
     expect(permissions((1n << 200n) | Permissions.DEPOSIT_TO)).toBe('05')
+  })
+
+  it('rejects a method detached from its builder', () => {
+    const { lock, build } = createScript()
+    for (const [name, call] of [
+      ['lock', () => lock(1n)],
+      ['build', () => build()],
+    ] as const) {
+      const error = thrown(call)
+      expect(error).toBeInstanceOf(ScriptError)
+      expect(error.message).toContain(`${name} must be called on the script builder`)
+    }
   })
 
   it('leaves the builder it extends unchanged', () => {
@@ -195,9 +204,53 @@ describe('describeScript', () => {
 
   it('describes the ops after a pop that closes a block', () => {
     expect(describeScript(createScript().push().pop().lock(1n).build())).toEqual([
-      'Open a block; changes to the account, token, and rail made inside it are undone at the matching pop.',
+      'Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).',
       'Close the current block.',
       "Move 1 from the payer's balance into the selected rail's lockup.",
+    ])
+  })
+
+  it('says a deposit on native FIL reverts, and not one on a token', () => {
+    const reverts = ' This reverts: native FIL is deposited by sending it as the transaction value.'
+    const deposit =
+      "Deposit 1 of the selected token from the current account's address into the current account's balance."
+    const depositTo = `Deposit 2 of the selected token from the current account's address into the balance of ${B}.`
+    const script = createScript().deposit(1n).depositTo(2n, B).setToken(A).deposit(1n).depositTo(2n, B)
+    expect(describeScript(script.build())).toEqual([
+      deposit + reverts,
+      depositTo + reverts,
+      `Select token ${A}.`,
+      deposit,
+      depositTo,
+    ])
+    expect(describeScript(script.setToken(NATIVE_TOKEN).deposit(1n).pop().deposit(1n).build()).slice(5)).toEqual([
+      'Select native FIL.',
+      deposit + reverts,
+      'End the script; the operations after it do not run.',
+      `Not run (the script ended at the pop above): ${deposit}`,
+    ])
+
+    const tracked = createScript()
+      .push()
+      .setToken(A)
+      .deposit(1n)
+      .pop()
+      .deposit(1n)
+      .setToken(A)
+      .push()
+      .setToken(NATIVE_TOKEN)
+      .deposit(1n)
+      .reset()
+      .deposit(1n)
+      .pop()
+      .reset()
+      .deposit(1n)
+    expect(describeScript(tracked.build()).filter((sentence) => sentence.startsWith('Deposit'))).toEqual([
+      deposit,
+      deposit + reverts,
+      deposit + reverts,
+      deposit,
+      deposit + reverts,
     ])
   })
 

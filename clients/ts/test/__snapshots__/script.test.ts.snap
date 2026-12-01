@@ -41,7 +41,7 @@ exports[`describeScript > describes decreaseRate 1`] = `
 
 exports[`describeScript > describes deposit 1`] = `
 [
-  "Deposit 1339673755198158349044581307228491536 of the selected token from the current account's address into the current account's balance.",
+  "Deposit 1339673755198158349044581307228491536 of the selected token from the current account's address into the current account's balance. This reverts: native FIL is deposited by sending it as the transaction value.",
 ]
 `;
 
@@ -55,7 +55,7 @@ exports[`describeScript > describes depositAndAuthorize 1`] = `
 
 exports[`describeScript > describes depositTo 1`] = `
 [
-  "Deposit 1339673755198158349044581307228491536 of the selected token from the current account's address into the balance of 0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF.",
+  "Deposit 1339673755198158349044581307228491536 of the selected token from the current account's address into the balance of 0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF. This reverts: native FIL is deposited by sending it as the transaction value.",
 ]
 `;
 
@@ -89,7 +89,7 @@ exports[`describeScript > describes payerTerminate 1`] = `
 [
   "Select token 0x1111111111111111111111111111111111111111.",
   "Select the rail from 0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce to 0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb with nonce 9223372036854775809 (FLAG_CALLBACK | 1) for the rail operations that follow.",
-  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0x2222222222222222222222222222222222222222 as its operator.",
+  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0x2222222222222222222222222222222222222222 as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.",
 ]
 `;
 
@@ -101,13 +101,13 @@ exports[`describeScript > describes pop 1`] = `
 
 exports[`describeScript > describes push 1`] = `
 [
-  "Open a block; changes to the account, token, and rail made inside it are undone at the matching pop.",
+  "Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).",
 ]
 `;
 
 exports[`describeScript > describes reset 1`] = `
 [
-  "Restore the account, token, and rail to what they were when the current block started.",
+  "Restore the current account, permissions, selected token, and selected rail to what they were when the current block started.",
 ]
 `;
 
@@ -160,24 +160,24 @@ exports[`describeScript > describes sudo 1`] = `
 exports[`describeScript > describes sudoTransfer 1`] = `
 [
   "Select token 0x1111111111111111111111111111111111111111.",
-  "Open a block; changes to the account, token, and rail made inside it are undone at the matching pop.",
+  "Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).",
   "Act as 0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce, using the permissions it granted to the current account, up to those the script holds.",
   "Transfer 5 of the selected token from the current account's balance to the balance of 0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb.",
   "Close the current block.",
-  "Restore the account, token, and rail to what they were when the current block started.",
+  "Restore the current account, permissions, selected token, and selected rail to what they were when the current block started.",
   "Transfer the current account's entire spendable balance of the selected token to the balance of 0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb.",
 ]
 `;
 
 exports[`describeScript > describes terminateRail 1`] = `
 [
-  "Terminate the selected rail, acting as its operator.",
+  "Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.",
 ]
 `;
 
 exports[`describeScript > describes terminateRailBy 1`] = `
 [
-  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb as its operator.",
+  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.",
 ]
 `;
 
@@ -226,9 +226,9 @@ exports[`describeScript > describes zeroOperands 1`] = `
   "Create the rail from 0x0000000000000000000000000000000000000000 to 0x0000000000000000000000000000000000000000 with nonce 0 and select it, with the current account as operator, on the selected token.",
   "Settle the rail from 0x0000000000000000000000000000000000000000 to 0x0000000000000000000000000000000000000000 with nonce 0 on the selected token, with 0x0000000000000000000000000000000000000000 as operator.",
   "Withdraw 0 of the selected token from the current account's balance to the current account's address.",
-  "Deposit 0 of the selected token from the current account's address into the current account's balance.",
+  "Deposit 0 of the selected token from the current account's address into the current account's balance. This reverts: native FIL is deposited by sending it as the transaction value.",
   "Withdraw 0 of the selected token from the current account's balance to the address 0x0000000000000000000000000000000000000000.",
-  "Deposit 0 of the selected token from the current account's address into the balance of 0x0000000000000000000000000000000000000000.",
+  "Deposit 0 of the selected token from the current account's address into the balance of 0x0000000000000000000000000000000000000000. This reverts: native FIL is deposited by sending it as the transaction value.",
   "Transfer 0 of the selected token from the current account's balance to the balance of 0x0000000000000000000000000000000000000000.",
   "Transfer 0 of the selected token from the balance of 0x0000000000000000000000000000000000000000 to the balance of 0x0000000000000000000000000000000000000000, with the current account spending as an operator or through an allowance.",
   "Transfer the current account's entire spendable balance of the selected token to the balance of 0x0000000000000000000000000000000000000000.",
@@ -239,6 +239,6 @@ exports[`describeScript > describes zeroOperands 1`] = `
   "Move 0 from the payer's balance into the selected rail's lockup.",
   "Move 0 from the selected rail's lockup back to the payer's balance.",
   "Lock or unlock funds so the selected rail's lockup becomes exactly 0.",
-  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0x0000000000000000000000000000000000000000 as its operator.",
+  "Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with 0x0000000000000000000000000000000000000000 as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.",
 ]
 `;
