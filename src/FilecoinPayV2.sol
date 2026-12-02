@@ -311,7 +311,7 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
     }
 
     function terminateRail(address operator, address from, address recipient, uint64 nonce, uint256 token)
-        public
+        external
         validToken(token)
     {
         require(msg.sender == operator || msg.sender == from, Unauthorized(from, msg.sender));
