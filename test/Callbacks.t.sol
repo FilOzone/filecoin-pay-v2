@@ -5,11 +5,36 @@ import {stdError} from "forge-std/StdError.sol";
 import {Test} from "forge-std/Test.sol";
 import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
-import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {FilecoinPayV2, TERMINATE_CALLBACK_GAS, TERMINATE_CALLBACK_GAS_REQUIRED} from "../src/FilecoinPayV2.sol";
 import {CREATE_RAIL} from "../src/lib/Permissions.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary} from "../src/lib/RailId.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
+
+contract SettleOnlyOperator {
+    function settleRail(RailId, uint256, uint256, uint256, uint256) external pure returns (bytes memory) {}
+
+    function createRail(FilecoinPayV2 payments, address from, address recipient, uint64 nonce)
+        external
+        returns (RailId)
+    {
+        return payments.createRail(from, recipient, nonce, 0);
+    }
+}
+
+contract RevertingOperator is SettleOnlyOperator {
+    function payerTerminatedRail(RailId) external pure {
+        revert();
+    }
+}
+
+contract GasBurningOperator is SettleOnlyOperator {
+    function payerTerminatedRail(RailId) external pure {
+        assembly {
+            for {} 1 {} {}
+        }
+    }
+}
 
 contract CallbacksTest is Test {
     using RailIdLibrary for FilecoinPayV2;
@@ -20,6 +45,16 @@ contract CallbacksTest is Test {
     event SettleRailParams(
         RailId railId, uint256 prevSettledEpoch, uint256 settledUpTo, uint256 prevBalance, uint256 addsBalance
     );
+
+    event PayerTerminatedRail(RailId railId);
+
+    /// @dev gasleft() on entry to payerTerminatedRail, so nonzero once it has run
+    uint256 internal terminationGas;
+
+    function payerTerminatedRail(RailId railId) external {
+        terminationGas = gasleft();
+        emit PayerTerminatedRail(railId);
+    }
 
     bytes internal mockScript;
     /// @dev a script that settles the rail again re-enters this callback: hand such a one over once
@@ -62,6 +97,13 @@ contract CallbacksTest is Test {
         emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
     }
 
+    function expectPayerTerminatedRail(RailId railId) internal {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailTerminated(railId, payer);
+        vm.expectEmit(address(this));
+        emit PayerTerminatedRail(railId);
+    }
+
     function expectNativeTransfer(address from, address to, uint256 amount) internal {
         vm.expectEmit(address(payments));
         emit IERC6909.Transfer(address(this), from, to, NATIVE_TOKEN, amount);
@@ -69,8 +111,31 @@ contract CallbacksTest is Test {
 
     FilecoinPayV2 internal payments;
 
+    address internal payer = makeAddr("payer");
+    address internal payee = makeAddr("payee");
+
     function setUp() public {
         payments = new FilecoinPayV2();
+    }
+
+    /// @dev a funded, accruing rail from payer to payee, with this test as the operator
+    function openRail(uint64 nonce) internal returns (RailId railId) {
+        vm.prank(payer);
+        payments.authorize(address(this), CREATE_RAIL);
+        railId = payments.createRail(payer, payee, nonce, NATIVE_TOKEN);
+        vm.deal(payer, 1000);
+        vm.prank(payer);
+        payments.deposit{value: 1000}();
+        payments.modifyRate(payer, payee, nonce, NATIVE_TOKEN, 10);
+        payments.lock(payer, payee, nonce, NATIVE_TOKEN, 100);
+        vm.roll(vm.getBlockNumber() + 5);
+    }
+
+    function openRail(SettleOnlyOperator operator) internal returns (RailId railId) {
+        vm.prank(payer);
+        payments.authorize(address(operator), CREATE_RAIL);
+        railId = operator.createRail(payments, payer, payee, FLAG_CALLBACK);
+        vm.roll(vm.getBlockNumber() + 5);
     }
 
     function testRateOps() public {
@@ -298,5 +363,121 @@ contract CallbacksTest is Test {
 
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the rails drained what the script gave");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 160, "the other rail's 100 and this lockup's 60");
+    }
+
+    function testPayerTerminateNotifiesOperator() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        expectPayerTerminatedRail(railId);
+        vm.prank(payer);
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+    }
+
+    function testTerminateRailByNotifiesOperator() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        bytes memory script = newScript().setRail(payer, payee, FLAG_CALLBACK).terminateRailBy(address(this)).build();
+        expectPayerTerminatedRail(railId);
+        vm.prank(payer);
+        payments.executeScript(script);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+    }
+
+    function testSudoDelegateTerminateNotifiesOperator() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        address carol = makeAddr("carol");
+        vm.prank(payer);
+        payments.authorize(carol, CREATE_RAIL);
+        bytes memory script =
+            newScript().sudo(payer).setRail(payer, payee, FLAG_CALLBACK).terminateRailBy(address(this)).build();
+        expectPayerTerminatedRail(railId);
+        vm.prank(carol);
+        payments.executeScript(script);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+    }
+
+    function testOperatorTerminateDoesNotNotify() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(terminationGas, 0, "not notified");
+    }
+
+    function testOperatorScriptTerminateDoesNotNotify() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        payments.executeScript(newScript().setRail(payer, payee, FLAG_CALLBACK).terminateRail().build());
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(terminationGas, 0, "not notified");
+    }
+
+    function testPayerTerminateWithoutCallbackFlagDoesNotNotify() public {
+        RailId railId = openRail(0);
+        vm.prank(payer);
+        payments.terminateRail(address(this), payer, payee, 0, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(terminationGas, 0, "not notified");
+    }
+
+    function assertPayerTerminates(SettleOnlyOperator operator) internal {
+        RailId railId = openRail(operator);
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailTerminated(railId, payer);
+        vm.prank(payer);
+        payments.terminateRail(address(operator), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+    }
+
+    function testOperatorWithoutCallbackCannotBlockPayer() public {
+        assertPayerTerminates(new SettleOnlyOperator());
+    }
+
+    function testRevertingOperatorCannotBlockPayer() public {
+        assertPayerTerminates(new RevertingOperator());
+    }
+
+    function testGasBurningOperatorCannotBlockPayer() public {
+        assertPayerTerminates(new GasBurningOperator());
+    }
+
+    function testOnlyFilecoinPayNotifies() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        vm.expectRevert(FilecoinPayV2.NotSelf.selector);
+        vm.prank(payer);
+        payments.notifyTermination(address(this), railId);
+    }
+
+    function testTooLittleGasForCallbackRevertsTerminate() public {
+        GasBurningOperator operator = new GasBurningOperator();
+        RailId railId = openRail(operator);
+        vm.expectRevert(FilecoinPayV2.InsufficientCallbackGas.selector);
+        vm.prank(payer);
+        payments.terminateRail{gas: TERMINATE_CALLBACK_GAS_REQUIRED}(
+            address(operator), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN
+        );
+        assertGt(payments.getRail(railId).settledUpTo, 0, "the rail survives");
+    }
+
+    /// @dev around the threshold, a terminate either reverts or hands the operator the whole stipend
+    function testFuzzTerminateNeverStarvesCallback(uint256 gas) public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        uint256 snapshot = vm.snapshotState();
+        vm.prank(payer);
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        uint256 fullStipend = terminationGas;
+        assertGt(fullStipend, TERMINATE_CALLBACK_GAS - 1000, "the reference run got the stipend");
+        vm.revertToState(snapshot);
+
+        gas = bound(gas, TERMINATE_CALLBACK_GAS, TERMINATE_CALLBACK_GAS + 10_000_000);
+        terminationGas = 0;
+        vm.prank(payer);
+        (bool success,) = address(payments).call{gas: gas}(
+            abi.encodeCall(FilecoinPayV2.terminateRail, (address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN))
+        );
+        if (success) {
+            assertEq(terminationGas, fullStipend, "a terminate that succeeds paid the full stipend");
+            assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        } else {
+            assertEq(terminationGas, 0, "a terminate that reverts notified nobody");
+            assertGt(payments.getRail(railId).settledUpTo, 0, "the rail survives");
+        }
     }
 }
