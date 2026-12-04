@@ -313,7 +313,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         );
     }
 
-    function terminateRail(address operator, address from, address recipient, uint64 nonce, uint256 token) public {
+    function terminateRail(address operator, address from, address recipient, uint64 nonce, uint256 token)
+        external
+        validToken(token)
+    {
         require(msg.sender == operator || msg.sender == from, Unauthorized(from, msg.sender));
         _terminateRail(operator, from, recipient, nonce, token, msg.sender);
     }
