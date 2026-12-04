@@ -339,7 +339,10 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
     ) internal {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
 
-        _settleStream(stream, operator, from, recipient, nonce, token);
+        // the payer's exit settles straight to the recipient, so the operator cannot veto it
+        _settleStream(
+            stream, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token
+        );
         emit RailTerminated(stream.getRailId(), terminator);
 
         StreamState memory state = stream.state;
@@ -482,7 +485,8 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
     );
 
     /// @param nonce high bit is FLAG_CALLBACK, settling through IRailV2 callbacks rather than to
-    /// recipient; the low 31 bits distinguish rails sharing the other arguments
+    /// recipient, except when the payer terminates; the low 31 bits distinguish rails sharing the
+    /// other arguments
     function createRail(address from, address recipient, uint64 nonce, uint256 token)
         external
         validToken(token)

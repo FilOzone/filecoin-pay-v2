@@ -59,6 +59,7 @@ contract CallbacksTest is Test {
     bytes internal mockScript;
     /// @dev a script that settles the rail again re-enters this callback: hand such a one over once
     bool internal oneShot;
+    bool internal vetoSettle;
 
     function settleRail(
         RailId railId,
@@ -67,6 +68,7 @@ contract CallbacksTest is Test {
         uint256 prevBalance,
         uint256 addsBalance
     ) external returns (bytes memory script) {
+        require(!vetoSettle, "vetoed");
         emit SettleRailParams(railId, prevSettledEpoch, settledUpTo, prevBalance, addsBalance);
         script = mockScript;
         if (oneShot) {
@@ -415,6 +417,51 @@ contract CallbacksTest is Test {
         payments.terminateRail(address(this), payer, payee, 0, NATIVE_TOKEN);
         assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
         assertEq(terminationGas, 0, "not notified");
+    }
+
+    function testPayerTerminateSettlesWithoutOperator() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        vetoSettle = true;
+        expectPayerTerminatedRail(railId);
+        vm.prank(payer);
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(payee, NATIVE_TOKEN), 150, "the 5 blocks accrued and the lockup");
+        assertEq(payments.balanceOf(payer, NATIVE_TOKEN), 850);
+    }
+
+    function testPayerTerminateIgnoresOperatorScript() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        mockScript = newScript().disburse(1000).build();
+        vm.prank(payer);
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+    }
+
+    function testPayerSettlesThroughOperatorBeforeTerminating() public {
+        RailId railId = openRail(FLAG_CALLBACK);
+        uint256 settledUpTo = vm.getBlockNumber();
+        // the operator refunds 30 of the 50 accrued and pays out the rest
+        mockScript = newScript().unlock(30).disburse(20).build();
+        bytes memory script = newScript()
+            .settleRail(payer, payee, FLAG_CALLBACK, address(this))
+            .setRail(payer, payee, FLAG_CALLBACK)
+            .terminateRailBy(address(this))
+            .build();
+        expectSettleRail(railId, settledUpTo - 5, settledUpTo, 100, 50);
+        expectPayerTerminatedRail(railId);
+        vm.prank(payer);
+        payments.executeScript(script);
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(payee, NATIVE_TOKEN), 120, "the 20 paid out and the lockup");
+        assertEq(payments.balanceOf(payer, NATIVE_TOKEN), 880, "the 30 refunded");
+    }
+
+    function testOperatorTerminateStillSettlesThroughOperator() public {
+        openRail(FLAG_CALLBACK);
+        vetoSettle = true;
+        vm.expectRevert("vetoed");
+        payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
     }
 
     function assertPayerTerminates(SettleOnlyOperator operator) internal {
