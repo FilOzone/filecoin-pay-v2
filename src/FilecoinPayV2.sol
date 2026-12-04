@@ -340,9 +340,7 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
 
         // the payer's exit settles straight to the recipient, so the operator cannot veto it
-        _settleStream(
-            stream, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token
-        );
+        _settleStream(stream, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token);
         emit RailTerminated(stream.getRailId(), terminator);
 
         StreamState memory state = stream.state;

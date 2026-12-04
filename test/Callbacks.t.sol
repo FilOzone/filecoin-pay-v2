@@ -432,10 +432,12 @@ contract CallbacksTest is Test {
 
     function testPayerTerminateIgnoresOperatorScript() public {
         RailId railId = openRail(FLAG_CALLBACK);
-        mockScript = newScript().disburse(1000).build();
+        mockScript = newScript().unlock(30).build();
         vm.prank(payer);
         payments.terminateRail(address(this), payer, payee, FLAG_CALLBACK, NATIVE_TOKEN);
         assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(payee, NATIVE_TOKEN), 150);
+        assertEq(payments.balanceOf(payer, NATIVE_TOKEN), 850, "no refund from the script");
     }
 
     function testPayerSettlesThroughOperatorBeforeTerminating() public {
