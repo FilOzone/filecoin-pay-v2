@@ -572,6 +572,38 @@ contract RailTest is Test {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the payer who walked away gets no refund");
     }
 
+    function testTerminateRejectsInvalidToken() public {
+        address alice = makeAddr("alice");
+        address bob = makeAddr("bob");
+
+        uint64 nonce = 0;
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 1000);
+        vm.prank(alice);
+        payments.deposit{value: 1000}();
+
+        uint256 start = vm.getBlockNumber();
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 1);
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 500);
+        vm.roll(start + 10);
+
+        // same low 20 bytes as NATIVE_TOKEN, so it derives the native rail
+        uint256 invalidToken = 1 << 200;
+
+        vm.expectRevert(FilecoinPayV2.InvalidToken.selector);
+        vm.prank(alice);
+        payments.terminateRail(address(this), alice, bob, nonce, invalidToken);
+
+        vm.expectRevert(FilecoinPayV2.InvalidToken.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, invalidToken);
+
+        assertEq(payments.getRail(rail).available, 500, "the rail keeps its lockup");
+    }
+
     function testTerminateByPayerScriptForfeitsWholeLockup() public {
         address alice = makeAddr("alice");
         address bob = makeAddr("bob");
