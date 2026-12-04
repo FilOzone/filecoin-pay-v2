@@ -7,6 +7,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 import {FVMPay} from "fvm-solidity/FVMPay.sol";
 
 import {IRailV2} from "./interfaces/IRail.sol";
+import {IRailTermination} from "./interfaces/IRailTermination.sol";
 import "./lib/Script.sol" as Ops;
 import {SafeTransferLib} from "solady/utils/SafeTransferLib.sol";
 
@@ -30,6 +31,12 @@ import {Account, Checkpoint, User} from "./lib/User.sol";
 
 /// @dev an allowance of INFINITE is never decremented
 uint256 constant INFINITE = type(uint256).max;
+
+/// @dev Filecoin gas, the unit FEVM meters CALL in, so it also pays the operator's invocation and flush
+uint256 constant TERMINATE_CALLBACK_GAS = 100_000_000;
+/// @dev CALL forwards at most 63/64 of the gas left once it is reached; the last term covers the
+/// gas spent between the check and CALL, which FEVM measured at about 0.6M
+uint256 constant TERMINATE_CALLBACK_GAS_REQUIRED = TERMINATE_CALLBACK_GAS + TERMINATE_CALLBACK_GAS / 63 + 2_000_000;
 
 /// @dev one byte per op, indexed by the op: the Permissions the dispatcher requires of it
 uint256 constant PERMISSION_BY_OP = (AUTHORIZE_U256 << (8 * Ops.AUTHORIZE)) | (WITHDRAW_U256 << (8 * Ops.WITHDRAW))
@@ -332,7 +339,8 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
     ) internal {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
 
-        _settleStream(stream, operator, from, recipient, nonce, token);
+        // the payer's exit settles straight to the recipient, so the operator cannot veto it
+        _settleStream(stream, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token);
         emit RailTerminated(stream.getRailId(), terminator);
 
         StreamState memory state = stream.state;
@@ -361,6 +369,45 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
         delete stream.state;
         if (paid > 0) {
             _credit(recipient, from, token, paid);
+        }
+        // an operator that ends its own rail is not re-entered mid-close
+        if (nonce & FLAG_CALLBACK != 0 && terminator != operator) {
+            _notifyTermination(operator, stream.getRailId());
+        }
+    }
+
+    error InsufficientCallbackGas();
+    error NotSelf();
+
+    /// @notice Calls the operator's IRailTermination callback; only FilecoinPayV2 itself may call it
+    /// @param operator the operator of the terminated rail
+    /// @param railId the terminated rail
+    /// @dev the operator cannot veto the payer's exit, so the call's outcome is ignored; a caller
+    /// who starved it of the stipend could skip it that way, so too little gas reverts instead.
+    /// Its own frame because solar stops caching storage in any function that reaches gasleft(),
+    /// which cost every terminate 850 gas while the check sat in _terminateRail
+    function notifyTermination(address operator, RailId railId) external {
+        require(msg.sender == address(this), NotSelf());
+        require(gasleft() >= TERMINATE_CALLBACK_GAS_REQUIRED, InsufficientCallbackGas());
+        bytes4 selector = IRailTermination.payerTerminatedRail.selector;
+        assembly ("memory-safe") {
+            mstore(0, selector)
+            mstore(4, railId)
+            pop(call(TERMINATE_CALLBACK_GAS, operator, 0, 0, 36, 0, 0))
+        }
+    }
+
+    function _notifyTermination(address operator, RailId railId) internal {
+        bytes4 selector = this.notifyTermination.selector;
+        assembly ("memory-safe") {
+            let ptr := mload(0x40)
+            mstore(ptr, selector)
+            mstore(add(ptr, 4), operator)
+            mstore(add(ptr, 36), railId)
+            if iszero(call(gas(), address(), 0, ptr, 68, 0, 0)) {
+                returndatacopy(ptr, 0, returndatasize())
+                revert(ptr, returndatasize())
+            }
         }
     }
 
@@ -436,7 +483,8 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
     );
 
     /// @param nonce high bit is FLAG_CALLBACK, settling through IRailV2 callbacks rather than to
-    /// recipient; the low 31 bits distinguish rails sharing the other arguments
+    /// recipient, except when the payer terminates; the low 31 bits distinguish rails sharing the
+    /// other arguments
     function createRail(address from, address recipient, uint64 nonce, uint256 token)
         external
         validToken(token)
