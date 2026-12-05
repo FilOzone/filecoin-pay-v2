@@ -113,11 +113,15 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function logPriceOf(address t) internal view returns (int64 l) {
-        (l,,) = auction.auctionOf(t);
+        (l,,,) = auction.auctionOf(t);
     }
 
     function scaleOf(address t) internal view returns (uint128 s) {
-        (, s,) = auction.auctionOf(t);
+        (, s,,) = auction.auctionOf(t);
+    }
+
+    function idleOf(address t) internal view returns (uint24 i) {
+        (,,, i) = auction.auctionOf(t);
     }
 
     function fund(uint256 nativeAmount, uint256 tokenAmount) internal {
@@ -174,6 +178,88 @@ contract AuctionTest is FilecoinPayTest {
         vm.prank(alice);
         auction.accept(address(usdfc), 0, 1);
         assertEq(logPriceOf(address(usdfc)), int64(-LOG_ONE));
+    }
+
+    /// @dev the decay charges the step between idle totals, so accepting through a silence cannot
+    /// restart the acceleration: 1 attoFIL an epoch used to hold the price where it stood
+    function testPokingCannotStallTheDecay() public {
+        fund(100, 16 ether);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        uint256 snap = vm.snapshotState();
+
+        vm.roll(vm.getBlockNumber() + (8 << DECAY_LOG_INTERVAL));
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        int64 control = logPriceOf(address(usdfc));
+        assertEq(control, int64(LOG_MAX - 64 * LOG_ONE));
+
+        vm.revertToState(snap);
+
+        // the same silence in 64 pieces, each committed by an empty accept
+        for (uint256 i = 0; i < 64; i++) {
+            vm.roll(vm.getBlockNumber() + ((8 << DECAY_LOG_INTERVAL) / 64));
+            vm.prank(alice);
+            auction.accept(address(usdfc), 0, 1);
+        }
+        assertEq(logPriceOf(address(usdfc)), control);
+        assertEq(idleOf(address(usdfc)), 8 << DECAY_LOG_INTERVAL);
+    }
+
+    /// @dev one epoch past the cap wraps to an empty counter without the clamp, which would hand a
+    /// 194-year-dead auction the acceleration of a fresh one
+    function testIdleSaturatesAtTheCap() public {
+        fund(3, 16 ether);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+
+        vm.roll(vm.getBlockNumber() + uint256(type(uint24).max) + 1);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        assertEq(idleOf(address(usdfc)), type(uint24).max);
+        assertEq(logPriceOf(address(usdfc)), int64(-LOG_BIAS));
+
+        // saturated is not dead: a clear spends it and lifts the floor by its doubling
+        vm.prank(alice);
+        auction.accept(address(usdfc), 16 ether, 1);
+        assertEq(idleOf(address(usdfc)), 0);
+        assertEq(logPriceOf(address(usdfc)), int64(LOG_ONE - LOG_BIAS));
+    }
+
+    /// @dev taking the whole lot spends all of the silence, so the next one accelerates from zero
+    function testFullTakeResetsTheDecay() public {
+        startAtPar();
+        fund(WHOLE_OF_16 * 2, 16 ether);
+
+        // two decay intervals is four doublings, and the clear takes one back
+        vm.roll(vm.getBlockNumber() + (2 << DECAY_LOG_INTERVAL));
+        vm.prank(alice);
+        auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16));
+        assertEq(idleOf(address(usdfc)), 0);
+        assertEq(logPriceOf(address(usdfc)), int64(-3 * LOG_ONE));
+
+        // one interval now costs one doubling; carrying the first two would have cost five
+        fund(WHOLE_OF_16 * 2, 16 ether);
+        vm.roll(vm.getBlockNumber() + (1 << DECAY_LOG_INTERVAL));
+        vm.prank(alice);
+        auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16));
+        assertEq(logPriceOf(address(usdfc)), int64(-3 * LOG_ONE));
+    }
+
+    function testSalesSpendTheIdleTheyCleared() public {
+        startAtPar();
+        fund(WHOLE_OF_16 * 4, 16 ether);
+        vm.roll(vm.getBlockNumber() + (1 << DECAY_LOG_INTERVAL));
+
+        // half the lot is half a doubling, so it spends half the silence
+        vm.prank(alice);
+        auction.accept(address(usdfc), 8 ether, uint128(WHOLE_OF_16));
+        assertEq(idleOf(address(usdfc)), (1 << DECAY_LOG_INTERVAL) / 2);
+
+        // the rest is half of the remembered lot again, not of the balance
+        vm.prank(alice);
+        auction.accept(address(usdfc), 8 ether, uint128(WHOLE_OF_16));
+        assertEq(idleOf(address(usdfc)), (1 << DECAY_LOG_INTERVAL) / 4);
     }
 
     function testParPricesWholeBalanceAtOneDoubling() public {

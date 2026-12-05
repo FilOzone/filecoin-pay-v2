@@ -33,6 +33,7 @@ contract Auction {
         int64 logPrice; // Q32.32 log2(attoFIL per token unit)
         uint128 scale; // quantity whose purchase doubles the price
         uint40 lastEpoch;
+        uint24 idle; // epochs of silence the decay has already charged for
     }
 
     /// @dev the token address is the slot, shifted to the top because the storage trie branches
@@ -44,9 +45,13 @@ contract Auction {
         }
     }
 
-    function auctionOf(address token) external view returns (int64 logPrice, uint128 scale, uint40 lastEpoch) {
+    function auctionOf(address token)
+        external
+        view
+        returns (int64 logPrice, uint128 scale, uint40 lastEpoch, uint24 idle)
+    {
         DutchAuction storage auction = _auctionOf(token);
-        return (auction.logPrice, auction.scale, auction.lastEpoch);
+        return (auction.logPrice, auction.scale, auction.lastEpoch, auction.idle);
     }
 
     constructor(IWFIL wfil) {
@@ -93,20 +98,27 @@ contract Auction {
     function accept(address token, uint128 bite, uint128 price) external payable {
         DutchAuction storage stored = _auctionOf(token);
         // one slot, so solc folds these into a single SLOAD and they stay off memory
-        (int64 lastLogPrice, uint128 lastScale, uint40 lastEpoch) = (stored.logPrice, stored.scale, stored.lastEpoch);
+        (int64 lastLogPrice, uint128 lastScale, uint40 lastEpoch, uint24 lastIdle) =
+            (stored.logPrice, stored.scale, stored.lastEpoch, stored.idle);
         uint256 available = PAYMENTS.balanceOf(address(this), uint256(uint160(token)));
 
         int256 logPrice = INITIAL_LOG_PRICE;
         uint256 scale;
+        uint256 idle;
         if (lastEpoch == 0) {
             scale = available;
         } else {
-            uint256 elapsed = block.number - uint256(lastEpoch); // NEVER underflows, blocking the token
-            logPrice = int256(lastLogPrice) - int256((elapsed * elapsed) << (32 - 2 * DECAY_LOG_INTERVAL));
+            uint256 delta = block.number - uint256(lastEpoch); // NEVER underflows, blocking the token
+            idle = uint256(lastIdle) + delta;
+            // charging the step from `lastIdle` telescopes over any partition of a silence, so
+            // accepting through one cannot restart the acceleration
+            uint256 step = idle * idle - uint256(lastIdle) * lastIdle;
+            logPrice = int256(lastLogPrice) - int256(step << (32 - 2 * DECAY_LOG_INTERVAL));
             if (logPrice < -LOG_BIAS) {
                 logPrice = -LOG_BIAS;
             }
-            scale = _scaleOf(uint256(lastScale), available, elapsed);
+            // the memory decays in real time, which composes exactly, so it takes `delta` alone
+            scale = _scaleOf(uint256(lastScale), available, delta);
         }
 
         // a bite that can settle is at most `available` <= `scale`, so one purchase is at most one doubling
@@ -120,9 +132,17 @@ contract Auction {
         if (next > LOG_MAX) {
             next = LOG_MAX;
         }
+        // a sale spends the silence in the proportion it moved the price, so only what it left
+        // unsold keeps accelerating; a bite past the whole lot spends it all, and it reverts on the
+        // transfer anyway; past the cap the price has been on the floor for a century
+        idle = bite < scale ? idle * (scale - bite) / scale : 0;
+        if (idle > type(uint24).max) {
+            idle = type(uint24).max;
+        }
         stored.logPrice = int64(next);
         stored.scale = uint128(scale);
         stored.lastEpoch = uint40(block.number);
+        stored.idle = uint24(idle);
         emit Auctioned(token, bite, uint128(valuation), price);
 
         ScriptBuilder builder = newScript();

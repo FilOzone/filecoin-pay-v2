@@ -34,5 +34,6 @@ exclude_lints = [
     "require-revert-in-loop",
     "todo-comment",
     "too-many-digits",
+    "uninitialized-local",
     "unsafe-typecast",
 ]
