@@ -10,7 +10,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
 import {MockERC20} from "./mocks/MockERC20.sol";
 
-import {Auction, HALVING_INTERVAL, LOG_BIAS, LOG_MAX, LOG_ONE, SCALE_HALF_LIFE} from "../src/Auction.sol";
+import {Auction, DECAY_LOG_INTERVAL, LOG_BIAS, LOG_MAX, LOG_ONE, SCALE_HALF_LIFE} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {TRANSFER} from "../src/lib/Permissions.sol";
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
@@ -137,7 +137,47 @@ contract AuctionTest is FilecoinPayTest {
         payments.setOperator(address(auction), true);
     }
 
-    function testFirstAuctionPricesWholeBalanceAtOneDoubling() public {
+    /// @dev a new auction starts at the ceiling and takes weeks to decay out of it; the cases about
+    /// the curve rather than that descent date the auction at par instead of waiting it out
+    function startAtPar() internal {
+        poke(0, 0);
+    }
+
+    function testNewAuctionStartsAtTheCeiling() public {
+        fund(1, 16 ether);
+
+        // a thousandth of the FIL supply per unit puts the lot past anything uint128 could pay
+        assertGt(valuationOf(16 ether), type(uint128).max);
+
+        // an empty accept is the only affordable sale, and it dates the auction so the decay starts
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        assertEq(logPriceOf(address(usdfc)), int64(LOG_MAX));
+        assertEq(scaleOf(address(usdfc)), 16 ether);
+    }
+
+    /// @dev quadratic, so m << DECAY_LOG_INTERVAL epochs of silence is exactly m^2 doublings
+    function testCeilingDecaysToParInSevenWeeks() public {
+        fund(3, 16 ether);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+
+        // 64 doublings in 45.5 days, where a fixed halving interval would have given 8
+        vm.roll(vm.getBlockNumber() + (8 << DECAY_LOG_INTERVAL));
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        assertEq(logPriceOf(address(usdfc)), int64(LOG_MAX - 64 * LOG_ONE));
+
+        // and 81 of them in 51.2 days, so the ceiling is spent inside eight weeks
+        poke(int64(LOG_MAX), 0);
+        vm.roll(vm.getBlockNumber() + (9 << DECAY_LOG_INTERVAL));
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        assertEq(logPriceOf(address(usdfc)), int64(-LOG_ONE));
+    }
+
+    function testParPricesWholeBalanceAtOneDoubling() public {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
 
         vm.expectRevert(abi.encodeWithSelector(Auction.Insufficient.selector, WHOLE_OF_16));
@@ -154,15 +194,16 @@ contract AuctionTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, usdfcId()), 16 ether);
     }
 
-    function testPriceHalvesOverHalvingInterval() public {
+    function testPriceHalvesOverTheFirstDecayInterval() public {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16 + 1));
 
-        vm.roll(vm.getBlockNumber() + HALVING_INTERVAL);
+        vm.roll(vm.getBlockNumber() + (1 << DECAY_LOG_INTERVAL));
         fund(WHOLE_OF_16 + 1, 16 ether);
 
-        // one halving exactly undoes the doubling the first sale produced
+        // the first decay interval exactly undoes the doubling the first sale produced
         vm.expectEmit(address(auction));
         emit Auction.Auctioned(address(usdfc), 16 ether, uint128(WHOLE_OF_16), uint128(WHOLE_OF_16 + 1));
         vm.prank(alice);
@@ -171,6 +212,7 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function testSplittingAPurchaseCostsTheSame() public {
+        startAtPar();
         fund(WHOLE_OF_16 * 2, 16 ether);
 
         vm.recordLogs();
@@ -192,6 +234,7 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function testOneWeiAcceptsCannotRatchet() public {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16 + 1));
@@ -208,6 +251,7 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function testPriceCannotBeZeroed() public {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16 + 1));
@@ -221,6 +265,7 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function testBitePastTheBalanceAlwaysReverts() public {
+        startAtPar();
         fund(type(uint128).max, 16 ether);
 
         // one wei over is still one doubling, so it prices normally and only the transfer objects
@@ -249,7 +294,7 @@ contract AuctionTest is FilecoinPayTest {
         vm.prank(alice);
         auction.accept(address(usdfc), 0, 1);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
-        assertEq(logPriceOf(address(usdfc)), 0);
+        assertEq(logPriceOf(address(usdfc)), int64(LOG_MAX));
     }
 
     /// @dev the auction's valuation of `bite`, read by offering nothing; reverts before touching state
@@ -277,10 +322,12 @@ contract AuctionTest is FilecoinPayTest {
 
     /// decay floors `logPrice` at -LOG_BIAS, below which exp2 would read a wrapped operand
     function decayToFloor() internal {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16 + 1));
-        vm.roll(vm.getBlockNumber() + 70 * HALVING_INTERVAL);
+        // 81 doublings off one, so the floor is 16 short of what the decay asks for
+        vm.roll(vm.getBlockNumber() + (9 << DECAY_LOG_INTERVAL));
     }
 
     function testFlooredPriceIsNeverFree() public {
@@ -313,14 +360,14 @@ contract AuctionTest is FilecoinPayTest {
         assertEq(valuationOf(16 ether), 23);
     }
 
-    /// LOG_MAX is the lowest of the three ceilings: exp2's domain binds before uint128 payment or int64 storage
+    /// the FIL supply is the binding ceiling now: exp2 reads 145 of its 191, and uint128 pays easily
     function testCappedPriceStaysInsideExp2Domain() public {
         fund(0, 1);
         poke(int64(LOG_MAX), 1);
 
-        // one unit is the whole scale, so this is the full doubling that takes exp2 to 191
+        // one unit is the whole scale, so this is the full doubling above the ceiling
         uint256 valuation = valuationOf(1);
-        assertEq(valuation, 122730920814699141510468829034012455559); // 2^126 / ln2, a third of uint128
+        assertEq(valuation, 1744111284760651038687752); // 2^80 / ln2: a thousand units outvalue half the supply
         assertLt(valuation, type(uint128).max);
 
         fund(valuation + 1, 0);
@@ -332,6 +379,7 @@ contract AuctionTest is FilecoinPayTest {
     /// @dev nothing lowers the stored lot: it is floored at `available`, which only a donation moves,
     /// and the decay term is the one input a griefer cannot buy
     function testGrieferCannotLowerTheLot() public {
+        startAtPar();
         fund(WHOLE_OF_16 + 1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 16 ether, uint128(WHOLE_OF_16 + 1));
@@ -364,14 +412,15 @@ contract AuctionTest is FilecoinPayTest {
     }
 
     function testGrieferRaisingTheLotCostsMoreThanItSaves() public {
+        startAtPar();
         fund(2 ether, 1 ether);
         uint256 first = valuationOf(1 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 1 ether, uint128(first + 1));
         assertEq(scaleOf(address(usdfc)), 1 ether);
 
-        // one halving undoes the doubling that sale produced, so a unit is back to 1 attoFIL
-        vm.roll(vm.getBlockNumber() + HALVING_INTERVAL);
+        // the first decay interval undoes the doubling that sale produced, so a unit is back to 1 attoFIL
+        vm.roll(vm.getBlockNumber() + (1 << DECAY_LOG_INTERVAL));
         fund(0, 1 ether);
         uint256 unmanipulated = valuationOf(1 ether);
         assertEq(unmanipulated, 1442695040888963408); // 1 ether / ln2

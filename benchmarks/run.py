@@ -71,6 +71,11 @@ RAIL_NONCE = 0
 # the first sale takes half the lot, so the second is priced against a memory above the balance
 AUCTION_LOT = 200
 AUCTION_BITE = 100
+# the unit the opening accept prices against, which stays in the auction beside the lot
+AUCTION_OPEN = 1
+# the ceiling is 80 doublings and the decay is quadratic, so 2^14*sqrt(80) epochs of silence
+# spend it; one doubling further leaves both bites under 200 attoFIL again
+AUCTION_OPEN_EPOCHS = 9 << 14
 # both bites ask the curve for under 200 attoFIL, and the buyer pays what it offers
 AUCTION_OFFER = 10**4
 AUCTION_BUDGET = 10**6
@@ -367,6 +372,26 @@ class Runner:
             file=sys.stderr, flush=True,
         )
 
+    def open_auction(self) -> None:
+        """Open the token's auction the way anyone can, then wait out its descent.
+
+        It opens at the price ceiling, where a unit costs more FIL than any funded account
+        holds, so nothing sells until the decay has run. An empty accept prices against one
+        unit, pays its attoFIL as value, and dates the auction; the epochs after it spend the
+        ceiling. Carol opens it because alice's grant and deposit are themselves measured, and
+        bob's lot then lands in a balance the auction already holds.
+        """
+        self.step(
+            "depositTo (opening unit)", self.bob, measured=False,
+            signature="depositTo(address,address,uint256)",
+            arguments=[self.token, self.auction, str(AUCTION_OPEN)],
+        )
+        self.step(
+            "accept (opening)", self.carol, to=self.auction, measured=False, value=1,
+            signature="accept(address,uint128,uint128)", arguments=[self.token, "0", "1"],
+        )
+        self.rpc("anvil_mine", hex(AUCTION_OPEN_EPOCHS))
+
     def script(self) -> str:
         return "0x" + b"".join(
             (
@@ -526,7 +551,7 @@ class Runner:
                 {"name": "depositTo (lot)", "sender": self.bob,
                  "signature": "depositTo(address,address,uint256)",
                  "arguments": [self.token, self.auction, str(AUCTION_LOT)]},
-                # an unpriced token takes the lot from the balance, skipping the decay and the memory
+                # the first sale takes the lot from the balance, with no memory above it yet
                 {"name": "accept (first sale)", "sender": self.alice, "to": self.auction,
                  "signature": "accept(address,uint128,uint128)", "arguments": auction_bite},
                 # and the next sale prices against a remembered lot above the balance, which is
@@ -657,9 +682,16 @@ class Runner:
         self.prefill()
         self.baseline = self.snapshot()
         self.result["configuration"]["isolated"] = isolate
-        for name, sequence in self.sequences().items():
+        sequences = self.sequences()
+        # opening the auction moves the chain weeks ahead, which would widen every epoch field the
+        # other scenarios write, so it goes last and measures from a baseline of its own
+        sequences["auction"] = sequences.pop("auction")
+        for name, sequence in sequences.items():
             self.sequence = name
             print(f"\n[{name}]", file=sys.stderr, flush=True)
+            if name == "auction":
+                self.open_auction()
+                self.baseline = self.snapshot()
             (self.isolated if isolate else self.cumulative)(sequence)
         self.result["configuration"]["filecoinDiagnostics"] = self.filecoin
         self.write()

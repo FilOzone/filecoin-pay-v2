@@ -8,17 +8,20 @@ import {IFilecoinPayV2} from "./interfaces/IFilecoinPayV2.sol";
 import {IWFIL} from "./interfaces/IWFIL.sol";
 import {exp2Q32} from "./lib/Exp2.sol";
 import {TRANSFER, WITHDRAW_TO} from "./lib/Permissions.sol";
-import {newScript} from "./lib/Script.sol";
+import {ScriptBuilder, newScript} from "./lib/Script.sol";
 
 uint40 constant NEVER = type(uint40).max;
-uint256 constant HALVING_INTERVAL = 60 * 24 * 7; // 3.5 days of epochs
+/// @dev 2^14 epochs buys the first doubling and the decay is quadratic after it, so the ceiling
+/// reaches par in 2^14*sqrt(80) epochs, ~7 weeks, and a drought corrects faster the longer it runs
+uint256 constant DECAY_LOG_INTERVAL = 14;
 uint256 constant SCALE_HALF_LIFE = 1024; // ~8.5h at 30s epochs
 uint256 constant SCALE_STALE = SCALE_HALF_LIFE * 64; // leaves 2^-64 of the memory; exp2 leaves its domain past 191
 
 int256 constant LOG_ONE = int256(1) << 32; // one doubling in Q32.32
 int256 constant LOG_BIAS = int256(64) << 32; // exp2 takes unsigned, so -LOG_BIAS is also the price floor
-int256 constant LOG_MAX = int256(126) << 32; // stored ceiling; +1 doubling stays inside exp2's domain
-int256 constant INITIAL_LOG_PRICE = 0; // 1 attoFIL per token unit, then discovered by decay
+// a thousandth of the 2e9 FIL supply is 2^80.7 attoFIL, so no token unit is worth more
+int256 constant LOG_MAX = int256(80) << 32;
+int256 constant INITIAL_LOG_PRICE = LOG_MAX; // undiscovered, so the decay finds the price from above
 uint256 constant LN2 = 693147180559945309; // ln2 * UNIT, so dividing by it also undoes exp2 scaling
 
 contract Auction {
@@ -87,7 +90,7 @@ contract Auction {
         return available + (remembered - available) * UNIT / exp2Q32((elapsed << 32) / SCALE_HALF_LIFE);
     }
 
-    function accept(address token, uint128 bite, uint128 price) external {
+    function accept(address token, uint128 bite, uint128 price) external payable {
         DutchAuction storage stored = _auctionOf(token);
         // one slot, so solc folds these into a single SLOAD and they stay off memory
         (int64 lastLogPrice, uint128 lastScale, uint40 lastEpoch) = (stored.logPrice, stored.scale, stored.lastEpoch);
@@ -99,15 +102,14 @@ contract Auction {
             scale = available;
         } else {
             uint256 elapsed = block.number - uint256(lastEpoch); // NEVER underflows, blocking the token
-            logPrice = int256(lastLogPrice) - int256((elapsed << 32) / HALVING_INTERVAL);
+            logPrice = int256(lastLogPrice) - int256((elapsed * elapsed) << (32 - 2 * DECAY_LOG_INTERVAL));
             if (logPrice < -LOG_BIAS) {
                 logPrice = -LOG_BIAS;
             }
             scale = _scaleOf(uint256(lastScale), available, elapsed);
         }
 
-        // a bite that can settle is at most `available` <= `scale`, so one purchase is at most one
-        // doubling, which is what holds `logPrice + doublings` inside exp2's domain at LOG_MAX
+        // a bite that can settle is at most `available` <= `scale`, so one purchase is at most one doubling
         int256 doublings = int256((uint256(bite) << 32) / scale);
         // the integral of 2^(logPrice + q/scale) over the bite, so splitting a purchase in two
         // costs what making it at once would
@@ -123,13 +125,11 @@ contract Auction {
         stored.lastEpoch = uint40(block.number);
         emit Auctioned(token, bite, uint128(valuation), price);
 
-        PAYMENTS.executeScript(
-            TRANSFER,
-            newScript()
-                .transferFrom(address(this), price, msg.sender)
-                .setToken(token)
-                .transfer(msg.sender, bite)
-                .build()
-        );
+        ScriptBuilder builder = newScript();
+        if (msg.value < price) {
+            builder.transferFrom(address(this), price - uint128(msg.value), msg.sender);
+        }
+
+        PAYMENTS.executeScript(TRANSFER, builder.setToken(token).transfer(msg.sender, bite).build());
     }
 }
