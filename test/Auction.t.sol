@@ -264,6 +264,32 @@ contract AuctionTest is FilecoinPayTest {
         assertGt(valuationOf(100 ether), WHOLE_OF_16);
     }
 
+    function testDustSaleCannotCheapenALaterLump() public {
+        startAtPar();
+        fund(1 ether, 0.65 ether);
+
+        // 28 days of silence, which the quadratic decay turns into exactly 25 doublings
+        vm.roll(vm.getBlockNumber() + (5 << DECAY_LOG_INTERVAL));
+        uint256 dust = valuationOf(0.65 ether);
+        assertEq(dust, 27947180765); // 2.8e-8 FIL for the whole pool
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0.65 ether, uint128(dust + 1));
+        assertEq(logPriceOf(address(usdfc)), int64(LOG_ONE - 25 * LOG_ONE));
+
+        // the lump lands on the anchored curve
+        fund(1 ether, 253 ether);
+        uint256 lump = valuationOf(253 ether);
+        assertEq(lump, 21755805334002); // 2.2e-5 FIL, 778x the dust sale
+
+        // the quote follows the lot: 253/0.65 of the dust sale, doubled by the ratchet that sale paid
+        assertApproxEqRel(lump, dust * 2 * 253 ether / 0.65 ether, 1e12);
+
+        // and clearing it takes another doubling back, so the anchor is spent in one sale
+        vm.prank(alice);
+        auction.accept(address(usdfc), 253 ether, uint128(lump + 1));
+        assertEq(logPriceOf(address(usdfc)), int64(2 * LOG_ONE - 25 * LOG_ONE));
+    }
+
     function testBitePastTheBalanceAlwaysReverts() public {
         startAtPar();
         fund(type(uint128).max, 16 ether);
