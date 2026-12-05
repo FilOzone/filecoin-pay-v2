@@ -58,7 +58,7 @@ contract Auction {
 
     receive() external payable {}
 
-    function unwrap() external {
+    function unwrap() external payable {
         PAYMENTS.withdraw(address(WFIL), uint128(PAYMENTS.balanceOf(address(this), uint256(uint160(address(WFIL))))));
         WFIL.withdraw(WFIL.balanceOf(address(this)));
     }
