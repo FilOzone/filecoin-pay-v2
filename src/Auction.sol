@@ -63,7 +63,7 @@ contract Auction {
         WFIL.withdraw(WFIL.balanceOf(address(this)));
     }
 
-    function burn() external {
+    function burn() external payable {
         uint256 selfBalance = address(this).balance;
         PAYMENTS.executeScript{value: selfBalance}(
             WITHDRAW_TO,
