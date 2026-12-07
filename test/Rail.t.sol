@@ -568,8 +568,8 @@ contract RailTest is Test {
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
-        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "one block of debt took the whole lockup");
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the payer who walked away gets no refund");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "the debt and the notice outweigh the lockup");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "nothing is left to refund");
     }
 
     function testTerminateRejectsInvalidToken() public {
@@ -637,8 +637,8 @@ contract RailTest is Test {
         payments.executeScript(script);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
-        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "one block of debt took the whole lockup");
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the payer who walked away gets no refund");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "the debt and the notice outweigh the lockup");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "nothing is left to refund");
     }
 
     /// @dev sudo makes the operator the payer for the rest of the script, forfeit rule included
@@ -674,7 +674,7 @@ contract RailTest is Test {
         payments.executeScript(script);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
-        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "one block of debt took the whole lockup");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 300, "the debt and the notice outweigh the lockup");
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the operator forfeited the lockup as the payer");
     }
 
