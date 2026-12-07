@@ -9,7 +9,7 @@ import {ALL, CREATE_RAIL, Permissions} from "../src/lib/Permissions.sol";
 import {RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
-import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {FilecoinPayV2, TERMINATION_NOTICE} from "../src/FilecoinPayV2.sol";
 
 contract RailTest is Test {
     using RailIdLibrary for address;
@@ -706,6 +706,149 @@ contract RailTest is Test {
 
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 270, "250 settled plus the whole lockup");
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 30, "what no whole block could settle stays with the payer");
+    }
+
+    function testTerminateByPayerForfeitsOnlyTheNotice() public {
+        address alice = makeAddr("alice");
+        address bob = makeAddr("bob");
+
+        uint64 nonce = 0;
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 100_000);
+        vm.prank(alice);
+        payments.deposit{value: 100_000}();
+
+        uint256 start = vm.getBlockNumber();
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 1);
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, TERMINATION_NOTICE + 500);
+
+        vm.roll(start + 10);
+        expectSettled(rail, start + 10, 10);
+        expectTerminated(rail, alice);
+        vm.expectEmit(address(payments));
+        emit IERC6909.Transfer(alice, alice, bob, NATIVE_TOKEN, TERMINATION_NOTICE);
+        vm.prank(alice);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 10 + TERMINATION_NOTICE, "ten blocks and the notice");
+        assertEq(
+            payments.balanceOf(alice, NATIVE_TOKEN),
+            100_000 - 10 - TERMINATION_NOTICE,
+            "the lockup beyond the notice came back"
+        );
+    }
+
+    function testTerminateByPayerScriptForfeitsDebtAndNotice() public {
+        address alice = makeAddr("alice");
+        address bob = makeAddr("bob");
+
+        uint64 nonce = 0;
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 87_000);
+        vm.prank(alice);
+        payments.deposit{value: 87_000}();
+
+        uint256 start = vm.getBlockNumber();
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 1);
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 86_900);
+
+        // 100 spendable funds 100 blocks, leaving 50 owed
+        vm.roll(start + 150);
+        bytes memory script = newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
+        expectSettled(rail, start + 100, 100);
+        expectTerminated(rail, alice);
+        vm.expectEmit(address(payments));
+        emit IERC6909.Transfer(alice, alice, bob, NATIVE_TOKEN, 50 + TERMINATION_NOTICE);
+        vm.prank(alice);
+        payments.executeScript(script);
+
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 150 + TERMINATION_NOTICE, "the debt rides on top of the notice");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 86_850 - TERMINATION_NOTICE, "the rest of the lockup");
+    }
+
+    function testTerminateByPayerAtZeroRateRefundsLockup() public {
+        address alice = makeAddr("alice");
+        address bob = makeAddr("bob");
+
+        uint64 nonce = 0;
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 1000);
+        vm.prank(alice);
+        payments.deposit{value: 1000}();
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 500);
+
+        vm.roll(vm.getBlockNumber() + 10);
+        vm.prank(alice);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0, "no rate, no notice");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 1000);
+    }
+
+    function testFuzzPayerTerminateForfeitsAtMostDebtAndNotice(
+        uint88 rate,
+        uint128 deposit,
+        uint128 locked,
+        uint32 blocks
+    ) public {
+        address alice = makeAddr("alice");
+        address bob = makeAddr("bob");
+
+        uint64 nonce = 0;
+        rate = uint88(bound(rate, 0, 1e18));
+        deposit = uint128(bound(deposit, 0, 1e30));
+        locked = uint128(bound(locked, 0, deposit));
+        blocks = uint32(bound(blocks, 0, 10 * TERMINATION_NOTICE));
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, deposit);
+        vm.prank(alice);
+        payments.deposit{value: deposit}();
+
+        uint256 start = vm.getBlockNumber();
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, rate);
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, locked);
+
+        vm.roll(start + blocks);
+        vm.prank(alice);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        uint256 settled = blocks;
+        if (rate > 0 && (deposit - locked) / rate < settled) {
+            settled = (deposit - locked) / rate;
+        }
+        uint256 streamed = settled * rate;
+        uint256 debt = (blocks - settled) * rate;
+        uint256 forfeit = payments.balanceOf(bob, NATIVE_TOKEN) - streamed;
+
+        assertLe(forfeit, locked, "never more than the lockup");
+        assertLe(forfeit, debt + uint256(rate) * TERMINATION_NOTICE, "never more than the debt and the notice");
+        assertEq(
+            forfeit,
+            locked < debt + uint256(rate) * TERMINATION_NOTICE ? locked : debt + uint256(rate) * TERMINATION_NOTICE
+        );
+        assertEq(
+            payments.balanceOf(alice, NATIVE_TOKEN) + payments.balanceOf(bob, NATIVE_TOKEN),
+            deposit,
+            "nothing minted or lost"
+        );
     }
 
     function testTerminateRailScript() public {

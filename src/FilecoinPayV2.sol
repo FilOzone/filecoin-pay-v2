@@ -38,6 +38,9 @@ uint256 constant PERMISSION_BY_OP = (AUTHORIZE_U256 << (8 * Ops.AUTHORIZE)) | (W
     | (TRANSFER_U256 << (8 * Ops.TRANSFERFROM)) | (TRANSFER_U256 << (8 * Ops.TRANSFERALL))
     | (CREATE_RAIL_U256 << (8 * Ops.TERMINATERAIL)) | (CREATE_RAIL_U256 << (8 * Ops.TERMINATERAILBY));
 
+/// @dev 30 days of 30-second epochs: the notice a payer who terminates owes at the rail's rate
+uint256 constant TERMINATION_NOTICE = 86_400;
+
 contract FilecoinPayV2 is Extsload, IERC6909 {
     using ScriptReading for bytes;
     using ScriptReading for uint256;
@@ -341,10 +344,14 @@ contract FilecoinPayV2 is Extsload, IERC6909 {
         Account storage account = users[from].accounts[token];
         Checkpoint memory scratch = account.latest;
         // settling stopped where the balance ran out, so the blocks after it are this rail's debt,
-        // and the lockup answers for it before any of it goes back to the payer
+        // and the lockup answers for it, plus the notice when the payer ends the rail, before any
+        // of it goes back to the payer
         uint256 owed = (block.number - settledUpTo) * uint256(state.incomingRate);
+        if (terminator == from) {
+            owed += uint256(state.incomingRate) * TERMINATION_NOTICE;
+        }
         uint128 paid = uint128(owed);
-        if (owed >= state.available || terminator == from) {
+        if (owed >= state.available) {
             paid = state.available;
         }
         // the script may have charged the payer past it; charging that span again underflows
