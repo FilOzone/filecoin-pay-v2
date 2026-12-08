@@ -106,7 +106,7 @@ Recorded against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.
 The sequences mirror `test/Auth.t.sol`, `test/ERC6909.t.sol`, and `test/Rail.t.sol`; every transaction succeeded and every trace total matched its receipt.
 A further run from a fresh node reproduced every number and every per-charge milligas aggregate exactly.
 
-The six deployment and funding steps precede the prefill and the baseline snapshot, so they are measured linearly against an empty tree.
+The seven deployment and funding steps precede the prefill and the baseline snapshot, so they are measured linearly against an empty tree.
 Each ERC-6909 and rail operation below them is measured from the baseline, with 2048 accounts already present.
 
 | Step | EVM gas | Filecoin gas | Ratio |

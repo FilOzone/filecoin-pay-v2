@@ -343,4 +343,53 @@ contract CallbacksTest is FilecoinPayTest {
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 157, "the other rail's 100 and this lockup's 60");
         assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 3, "fees");
     }
+
+    /// @dev the two paradigms the benchmark compares, both through executeScript and both
+    /// settling once: TERMINATERAIL alone settles implicitly, SETTLERAIL first settles explicitly
+    /// and leaves the terminate's own settle covering no blocks
+    function _callbackRail(uint64 nonce) internal returns (RailId railId) {
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+        railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 1000);
+        vm.prank(alice);
+        payments.deposit{value: 1000}();
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 10);
+    }
+
+    function _assertTerminatedUndisbursed(RailId railId) internal view {
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0, "an empty callback script disburses nothing");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 1000, "so the accrual returns to the payer");
+    }
+
+    function testScriptTerminateSettlesThroughTheCallbackOnce() public {
+        uint64 nonce = FLAG_CALLBACK;
+        RailId railId = _callbackRail(nonce);
+
+        vm.roll(vm.getBlockNumber() + 1);
+        // exactly one callback: the terminate's implicit settle
+        vm.expectEmit(false, false, false, false, address(this), 1);
+        emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
+        payments.executeScript(newScript().setRail(alice, bob, nonce).terminateRail().build());
+
+        _assertTerminatedUndisbursed(railId);
+    }
+
+    function testScriptSettleThenTerminateSettlesThroughTheCallbackOnce() public {
+        uint64 nonce = FLAG_CALLBACK;
+        RailId railId = _callbackRail(nonce);
+
+        vm.roll(vm.getBlockNumber() + 1);
+        // still exactly one: SETTLERAIL brings the rail current, so the terminate's settle
+        // returns at blocks == 0, before it ever reads FLAG_CALLBACK
+        vm.expectEmit(false, false, false, false, address(this), 1);
+        emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
+        payments.executeScript(
+            newScript().setRail(alice, bob, nonce).settleRail(alice, bob, nonce, address(this)).terminateRail().build()
+        );
+
+        _assertTerminatedUndisbursed(railId);
+    }
 }
