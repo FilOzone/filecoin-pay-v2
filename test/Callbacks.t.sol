@@ -23,6 +23,9 @@ contract CallbacksTest is FilecoinPayTest {
     bytes internal mockScript;
     /// @dev a script that settles the rail again re-enters this callback: hand such a one over once
     bool internal oneShot;
+    bool internal refuseSettle;
+
+    error SettleRefused();
 
     function settleRail(
         RailId railId,
@@ -31,6 +34,7 @@ contract CallbacksTest is FilecoinPayTest {
         uint256 prevBalance,
         uint256 addsBalance
     ) external returns (bytes memory script) {
+        require(!refuseSettle, SettleRefused());
         emit SettleRailParams(railId, prevSettledEpoch, settledUpTo, prevBalance, addsBalance);
         script = mockScript;
         if (oneShot) {
@@ -71,6 +75,11 @@ contract CallbacksTest is FilecoinPayTest {
         emit FilecoinPayV2.RailDisbursed(railId, fee + net);
         expectNativeTransfer(from, address(auction), fee);
         expectNativeTransfer(from, recipient, net);
+    }
+
+    function expectTerminated(RailId railId, address terminator) internal {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailTerminated(railId, terminator);
     }
 
     function testRateOps() public {
@@ -238,6 +247,7 @@ contract CallbacksTest is FilecoinPayTest {
 
         oneShot = true;
         mockScript = newScript().transfer(alice, 100).setRate(10).build();
+        expectTerminated(railId, address(this));
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
@@ -248,6 +258,51 @@ contract CallbacksTest is FilecoinPayTest {
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0, "the callback left no debt");
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 200, "so the whole lockup came back");
         assertEq(address(payments).balance, 200, "no attoFIL was minted");
+    }
+
+    /// @dev the payer's terminate strips FLAG_CALLBACK, so a refusing operator cannot hold the rail open
+    function testTerminateByPayerDespiteRevertingCallback() public {
+        uint64 nonce = FLAG_CALLBACK;
+
+        vm.prank(alice);
+        payments.authorize(address(this), CREATE_RAIL);
+
+        uint256 createdAt = vm.getBlockNumber();
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.deal(alice, 1000);
+        vm.prank(alice);
+        payments.deposit{value: 1000}();
+
+        // settling at the creation epoch covers no blocks, so neither op reaches the callback
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 100);
+        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 10);
+
+        vm.roll(createdAt + 5);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 850, "1000 less the 100 locked and 5 blocks at 10");
+
+        refuseSettle = true;
+        vm.expectRevert(SettleRefused.selector);
+        payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        vm.expectRevert(SettleRefused.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        // the 50 accrued settles to the recipient, then the 100 lockup follows the termination
+        expectDisbursed(railId, alice, bob, 1, 49);
+        expectTerminated(railId, alice);
+        expectDisbursed(railId, alice, bob, 2, 98);
+        vm.prank(alice);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
+        assertEq(scratch.modifiedEpoch, createdAt + 5);
+        assertEq(scratch.drainRate, 0, "the terminated rate is gone");
+        assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
+
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 147, "the 100 lockup and the 50 pending, less fees");
+        assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 3, "fees");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 850, "the payer keeps only what no rail claimed");
+        assertEq(address(payments).balance, 1000, "no attoFIL was minted");
     }
 
     /// @dev the callback's rate change on another rail charges the payer past this rail's settle point
@@ -275,6 +330,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.roll(createdAt + 20);
         mockScript = newScript().transfer(alice, 200).setRail(alice, bob, other).setRate(5).build();
         expectDisbursed(otherId, alice, bob, 2, 98);
+        expectTerminated(railId, address(this));
         expectDisbursed(railId, alice, bob, 1, 59);
         payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 

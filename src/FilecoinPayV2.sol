@@ -335,7 +335,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     ) internal {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
 
-        _settleStream(stream, operator, from, recipient, nonce, token);
+        _settleStream(stream, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token);
         emit RailTerminated(stream.getRailId(), terminator);
 
         StreamState memory state = stream.state;
