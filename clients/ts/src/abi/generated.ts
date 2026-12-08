@@ -2,6 +2,22 @@
 
 export const filecoinPayV2Abi = [
   {
+    "type": "constructor",
+    "inputs": [
+      {
+        "name": "wfil",
+        "type": "address",
+        "internalType": "contract IWFIL"
+      },
+      {
+        "name": "usdfc",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
     "type": "function",
     "name": "allowance",
     "inputs": [
@@ -741,6 +757,25 @@ export const filecoinPayV2Abi = [
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RailDisbursed",
+    "inputs": [
+      {
+        "name": "railId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "RailId"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
