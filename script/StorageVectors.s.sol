@@ -5,6 +5,7 @@ import {Script} from "forge-std/Script.sol";
 import {VmSafe} from "forge-std/Vm.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {IWFIL} from "../src/interfaces/IWFIL.sol";
 import {ALL, CREATE_RAIL, Permissions, TRANSFER} from "../src/lib/Permissions.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary, Stream, StreamState} from "../src/lib/RailId.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
@@ -63,7 +64,7 @@ contract StorageVectors is Script {
 
     function setUp() public {
         vm.roll(1000);
-        payments = new FilecoinPayV2();
+        payments = new FilecoinPayV2(IWFIL(address(0)), address(0));
         vm.etch(TOKEN, address(new MockERC20()).code);
 
         MockERC20(TOKEN).mint(ALICE, 500e18);
