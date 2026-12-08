@@ -32,8 +32,8 @@ decodeScript(script)
 
 The builder is immutable: every method returns a new builder, so a partly built script can be reused.
 Methods must be called on the builder, not detached from it.
-Integers are `bigint` and are checked against the width of their Solidity type. Every error the package
-throws is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
+Integers are `bigint` and are checked against the width of their Solidity type. Every error the script
+functions throw is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
 
 `decodeScript` throws on an unknown opcode and on a truncated op. The contract does neither: it reads a
 truncated op past the end of the script, and runs an unknown opcode as `terminateRail` without the
@@ -185,8 +185,8 @@ const payerState = accountStateAt(unpackCheckpoint(payerWord), blockNumber)
 const canCreateRails = hasPermissions(hexToBigInt(permissionsWord), Permissions.CREATE_RAIL)
 ```
 
-`rail.available` is the rail's own balance: funds locked from the payer and, on a rail created with
-`FLAG_CALLBACK`, the settled amounts the operator has not disbursed yet.
+A rail's lockup is the `available` field of its state: funds locked from the payer. On a rail created
+with `FLAG_CALLBACK` it also holds the settled amounts the operator has not disbursed yet.
 
 `extsloadCall` gives the same slot read as a plain call, to mix into your own `multicall` next to calls
 to other contracts:
@@ -200,6 +200,11 @@ const [payerWord, walletBalance] = await multicall(client, {
   ],
 })
 ```
+
+The storage functions throw a `StorageError` for a word that is not 32 bytes or an epoch before the
+checkpoint. They do not validate their other inputs: an invalid address or a nonce outside `uint64`
+passed to a slot function surfaces viem's own error (`InvalidAddressError`, `IntegerOutOfRangeError`),
+and the readers also pass on viem's read errors.
 
 Differences from Filecoin Pay v1:
 

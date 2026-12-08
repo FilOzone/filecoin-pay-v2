@@ -66,6 +66,8 @@ export namespace readCheckpoint {
  * @param client - The client to read with.
  * @param options - {@link readCheckpoint.OptionsType}
  * @returns The stored {@link Checkpoint}.
+ * @throws viem's errors for an invalid address or a failed read. A {@link StorageError} if the node
+ * returns a word that cannot be unpacked.
  *
  * @example
  * ```ts
@@ -96,6 +98,7 @@ export namespace readPermissions {
  * @param client - The client to read with.
  * @param options - {@link readPermissions.OptionsType}
  * @returns The `Permissions` bits, to test with `hasPermissions`.
+ * @throws viem's errors for an invalid address or a failed read.
  *
  * @example
  * ```ts
@@ -123,6 +126,8 @@ export namespace readRail {
  * @param client - The client to read with.
  * @param options - {@link readRail.OptionsType}
  * @returns The stored {@link Rail}. `exists` is false for a rail never created or already terminated.
+ * @throws viem's errors for an invalid address, a nonce outside `uint64` or a failed read. A
+ * {@link StorageError} if the node returns a word that cannot be unpacked.
  *
  * @example
  * ```ts
@@ -159,6 +164,8 @@ export namespace readAccountState {
  * @param client - The client to read with.
  * @param options - {@link readAccountState.OptionsType}
  * @returns The {@link AccountState} at that block.
+ * @throws viem's errors for an invalid address or a failed read. A {@link StorageError} if the node
+ * returns a word that cannot be unpacked.
  *
  * @example
  * ```ts
@@ -243,6 +250,7 @@ export namespace readSlots {
  * @param client - The client to read with.
  * @param options - {@link readSlots.OptionsType}
  * @returns The 32-byte words, in the order of `slots`.
+ * @throws viem's errors for a failed read.
  *
  * @example
  * ```ts
@@ -290,6 +298,8 @@ export namespace readAccountStates {
  * @param client - The client to read with.
  * @param options - {@link readAccountStates.OptionsType}
  * @returns One {@link AccountState} per token, in the order of `tokens`.
+ * @throws viem's errors for an invalid address or a failed read. A {@link StorageError} if the node
+ * returns a word that cannot be unpacked.
  *
  * @example
  * ```ts

@@ -7,6 +7,8 @@ import {
   decodeFunctionData,
   encodeFunctionResult,
   type Hex,
+  IntegerOutOfRangeError,
+  InvalidAddressError,
   maxUint256,
   multicall3Abi,
   numberToHex,
@@ -15,7 +17,7 @@ import { filecoin, filecoinCalibration } from 'viem/chains'
 import { describe, expect, it } from 'vitest'
 import { filecoinPayV2 } from '../src/abi/index.ts'
 import { hasPermissions, MULTICALL3_ADDRESS, Permissions } from '../src/constants.ts'
-import { StorageError } from '../src/errors/index.ts'
+import { isFilecoinPayError, StorageError } from '../src/errors/index.ts'
 import {
   accountSlot,
   accountStateAt,
@@ -55,6 +57,15 @@ const vectors = JSON.parse(readFileSync(VECTORS, 'utf8')) as {
   packing: { checkpoints: CheckpointVector[]; streams: StreamVector[] }
 }
 const block = BigInt(vectors.block)
+
+function thrown(fn: () => unknown): unknown {
+  try {
+    fn()
+  } catch (error) {
+    return error
+  }
+  throw new Error('expected a throw')
+}
 const railKey = (rail: RailVector) => ({ ...rail, nonce: BigInt(rail.nonce) })
 
 const PAY = '0x00000000000000000000000000000000000000fa'
@@ -180,6 +191,25 @@ describe('accountStateAt', () => {
   it('rejects an epoch before the checkpoint', () => {
     expect(() => accountStateAt(checkpoint, 999n)).toThrow(StorageError)
   })
+})
+
+it('slot functions pass on viem errors for inputs they do not validate', () => {
+  const [{ owner }] = vectors.users
+  const badChecksum = owner.replace('A11c', 'a11C') as Address
+  for (const slot of [
+    () => userSlot(badChecksum),
+    () => accountSlot(badChecksum, owner),
+    () => permissionsSlot(owner, badChecksum),
+    () => railId({ ...railKey(vectors.rails[0]), from: badChecksum }),
+  ]) {
+    const error = thrown(slot)
+    expect(error).toBeInstanceOf(InvalidAddressError)
+    expect(isFilecoinPayError(error)).toBe(false)
+  }
+
+  const error = thrown(() => railId({ ...railKey(vectors.rails[0]), nonce: 1n << 64n }))
+  expect(error).toBeInstanceOf(IntegerOutOfRangeError)
+  expect(isFilecoinPayError(error)).toBe(false)
 })
 
 it('hasPermissions needs every required bit', () => {

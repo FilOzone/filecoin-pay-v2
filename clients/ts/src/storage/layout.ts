@@ -31,8 +31,9 @@ export type Rail = {
   /** The epoch the rail is settled up to. Zero only for a rail that does not exist. */
   settledUpTo: bigint
   /**
-   * The rail's own balance: funds locked from the payer and, on a rail with
-   * `FLAG_CALLBACK`, the settled amounts the operator has not disbursed yet.
+   * The rail's lockup: funds locked from the payer. On a rail with
+   * `FLAG_CALLBACK` it also holds the settled amounts the operator has not
+   * disbursed yet.
    */
   available: bigint
   /** Whether the rail has been created and not terminated. */
@@ -94,6 +95,7 @@ export type AccountState = {
  *
  * @param owner - The user's address.
  * @returns The 32-byte slot.
+ * @throws viem's `InvalidAddressError` for an invalid address. It is not a `FilecoinPayError`.
  */
 export function userSlot(owner: Address): Hex {
   return keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [owner, 0n]))
@@ -105,6 +107,7 @@ export function userSlot(owner: Address): Hex {
  * @param owner - The account's owner.
  * @param token - The ERC-20 address, or `NATIVE_TOKEN` for native FIL.
  * @returns The 32-byte slot, whose word {@link unpackCheckpoint} reads.
+ * @throws viem's `InvalidAddressError` for an invalid address. It is not a `FilecoinPayError`.
  *
  * @example
  * ```ts
@@ -124,6 +127,7 @@ export function accountSlot(owner: Address, token: Address): Hex {
  * @param owner - The account that granted the permissions.
  * @param operator - The account that holds them.
  * @returns The 32-byte slot, whose whole word is the `Permissions` bits.
+ * @throws viem's `InvalidAddressError` for an invalid address. It is not a `FilecoinPayError`.
  */
 export function permissionsSlot(owner: Address, operator: Address): Hex {
   return keccak256(
@@ -136,6 +140,8 @@ export function permissionsSlot(owner: Address, operator: Address): Hex {
  *
  * @param rail - {@link RailKey}
  * @returns The 32-byte rail id, whose word {@link unpackRail} reads.
+ * @throws viem's `InvalidAddressError` for an invalid address and `IntegerOutOfRangeError` for a
+ * nonce outside `uint64`. Neither is a `FilecoinPayError`.
  *
  * @example
  * ```ts
