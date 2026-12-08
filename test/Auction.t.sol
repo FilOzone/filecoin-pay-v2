@@ -206,6 +206,31 @@ contract AuctionTest is FilecoinPayTest {
         assertEq(idleOf(address(usdfc)), 8 << DECAY_LOG_INTERVAL);
     }
 
+    /// @dev a unit bite moves a lot this size by no doublings at all, so it must spend none of the
+    /// silence either; spending it per bite instead held a new auction at the ceiling for pennies
+    function testUnitBitesCannotStallTheDecay() public {
+        fund(2000, 16 ether);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        uint256 snap = vm.snapshotState();
+
+        vm.roll(vm.getBlockNumber() + SCALE_HALF_LIFE);
+        vm.prank(alice);
+        auction.accept(address(usdfc), 0, 1);
+        int64 control = logPriceOf(address(usdfc));
+        assertEq(int256(LOG_MAX - control), (int256(SCALE_HALF_LIFE) * int256(SCALE_HALF_LIFE)) << 4);
+
+        vm.revertToState(snap);
+
+        // the same silence, taking one unit of the lot every epoch
+        for (uint256 i = 0; i < SCALE_HALF_LIFE; i++) {
+            vm.roll(vm.getBlockNumber() + 1);
+            vm.prank(alice);
+            auction.accept(address(usdfc), 1, 1);
+        }
+        assertEq(logPriceOf(address(usdfc)), control);
+    }
+
     /// @dev one epoch past the cap wraps to an empty counter without the clamp, which would hand a
     /// 194-year-dead auction the acceleration of a fresh one
     function testIdleSaturatesAtTheCap() public {

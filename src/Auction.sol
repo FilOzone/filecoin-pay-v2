@@ -132,10 +132,10 @@ contract Auction {
         if (next > LOG_MAX) {
             next = LOG_MAX;
         }
-        // a sale spends the silence in the proportion it moved the price, so only what it left
-        // unsold keeps accelerating; a bite past the whole lot spends it all, and it reverts on the
-        // transfer anyway; past the cap the price has been on the floor for a century
-        idle = bite < scale ? idle * (scale - bite) / scale : 0;
+        // the silence is spent in proportion to the price move, so a bite too small to move it
+        // spends none; a bite past the whole lot spends it all, and reverts on the transfer anyway;
+        // past the cap the price has been on the floor for sixteen years
+        idle = doublings < LOG_ONE ? idle - ((idle * uint256(doublings)) >> 32) : 0;
         if (idle > type(uint24).max) {
             idle = type(uint24).max;
         }
