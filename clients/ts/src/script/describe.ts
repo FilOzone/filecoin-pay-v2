@@ -7,10 +7,10 @@ const PERMISSION_BITS = [
   'DEPOSIT',
   'WITHDRAW',
   'TRANSFER',
-  'CREATE_RAIL',
-  'MODIFY_RAILS',
   'AUTHORIZE',
+  'CREATE_RAIL',
   'TERMINATE_RAIL',
+  'MODIFY_RAILS',
 ] as const
 
 function permissionNames(permissions: bigint): string {

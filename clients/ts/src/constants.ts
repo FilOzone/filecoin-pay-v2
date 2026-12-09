@@ -7,6 +7,9 @@ import { zeroAddress } from 'viem'
  * A grant also lets the operator `sudo` the account, which runs the ops that
  * follow under the bits granted, narrowed by those the script itself holds.
  *
+ * The low nibble covers an account's own balance; the high nibble covers
+ * rails, the payer's bits (`0x30`) before the operator's (`0x40`).
+ *
  * @example
  * ```ts
  * import { Permissions } from '@filoz/filecoin-pay-v2'
@@ -19,24 +22,24 @@ export const Permissions = {
   DEPOSIT: 1n << 0n,
   WITHDRAW: 1n << 1n,
   TRANSFER: 1n << 2n,
+  /** Lets the operator delegate permissions onward, never more than it holds. */
+  AUTHORIZE: 1n << 3n,
   /**
    * Lets the operator open rails that draw from the account. It is read only
    * as a rail opens, so revoking it leaves the operator's open rails alone.
    */
-  CREATE_RAIL: 1n << 3n,
-  /**
-   * Lets the holder run the rails the account operates: the rate, lockup,
-   * disburse, pay and `terminateRail` ops.
-   */
-  MODIFY_RAILS: 1n << 4n,
-  /** Lets the operator delegate permissions onward, never more than it holds. */
-  AUTHORIZE: 1n << 5n,
+  CREATE_RAIL: 1n << 4n,
   /**
    * Lets the holder end any rail the account pays with `terminateRailBy`,
    * paying that rail's entire lockup to its recipient. It reaches the rails of
    * every operator the account uses, which none of them needs.
    */
-  TERMINATE_RAIL: 1n << 6n,
+  TERMINATE_RAIL: 1n << 5n,
+  /**
+   * Lets the holder run the rails the account operates: the rate, lockup,
+   * disburse, pay and `terminateRail` ops.
+   */
+  MODIFY_RAILS: 1n << 6n,
   /** `DEPOSIT | TRANSFER` */
   DEPOSIT_TO: (1n << 0n) | (1n << 2n),
   /** `WITHDRAW | TRANSFER` */

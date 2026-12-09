@@ -41,8 +41,8 @@ USDFC = "0x80B98d3aa09ffff255c3ba4A241111Ff1262F045"
 # src/lib/Permissions.sol, suffixed so no permission reads as one of the opcodes above
 ALL_PERMISSION = (1 << 256) - 1
 TRANSFER_PERMISSION = 1 << 2
-CREATE_RAIL_PERMISSION = 1 << 3
-TERMINATE_RAIL_PERMISSION = 1 << 6
+CREATE_RAIL_PERMISSION = 1 << 4
+TERMINATE_RAIL_PERMISSION = 1 << 5
 
 # test/Auth.t.sol:testPushSudoDepositPopDeposit
 SUDO_DEPOSIT = 100
