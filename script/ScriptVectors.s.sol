@@ -62,6 +62,7 @@ contract ScriptVectors is Script {
         names[Ops.SETRATE] = "setRate";
         names[Ops.DISBURSEALL] = "disburseAll";
         names[Ops.DISBURSE] = "disburse";
+        names[Ops.PAY] = "pay";
         names[Ops.LOCK] = "lock";
         names[Ops.UNLOCK] = "unlock";
         names[Ops.SETAVAILABLE] = "setAvailable";
@@ -119,6 +120,8 @@ contract ScriptVectors is Script {
         _case("disburseAll", script);
         script = newScript().disburse(MAX_AMOUNT).build();
         _case("disburse", script);
+        script = newScript().pay(AMOUNT).build();
+        _case("pay", script);
         script = newScript().lock(AMOUNT).build();
         _case("lock", script);
         script = newScript().unlock(MAX_AMOUNT).build();
@@ -148,6 +151,7 @@ contract ScriptVectors is Script {
             .decreaseRate(0)
             .setRate(0)
             .disburse(0)
+            .pay(0)
             .lock(0)
             .unlock(0)
             .setAvailable(0)

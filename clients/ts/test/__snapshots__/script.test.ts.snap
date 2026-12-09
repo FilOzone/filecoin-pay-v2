@@ -85,6 +85,12 @@ exports[`describeScript > describes lock 1`] = `
 ]
 `;
 
+exports[`describeScript > describes pay 1`] = `
+[
+  "Pay 1339673755198158349044581307228491536 from the payer's balance to the selected rail's recipient.",
+]
+`;
+
 exports[`describeScript > describes payerTerminate 1`] = `
 [
   "Select token 0x1111111111111111111111111111111111111111.",
@@ -236,6 +242,7 @@ exports[`describeScript > describes zeroOperands 1`] = `
   "Decrease the selected rail's rate by 0 per epoch.",
   "Set the selected rail's rate to 0 per epoch.",
   "Pay out 0 of the selected rail's lockup to its recipient.",
+  "Pay 0 from the payer's balance to the selected rail's recipient.",
   "Move 0 from the payer's balance into the selected rail's lockup.",
   "Move 0 from the selected rail's lockup back to the payer's balance.",
   "Lock or unlock funds so the selected rail's lockup becomes exactly 0.",

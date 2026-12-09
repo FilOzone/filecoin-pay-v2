@@ -97,11 +97,12 @@ export const ops = [
   { name: 'setRate', opcode: 18, operands: [['rate', 'uint88']] },
   { name: 'disburseAll', opcode: 19, operands: [] },
   { name: 'disburse', opcode: 20, operands: [['amount', 'uint128']] },
-  { name: 'lock', opcode: 21, operands: [['amount', 'uint128']] },
-  { name: 'unlock', opcode: 22, operands: [['amount', 'uint128']] },
-  { name: 'setAvailable', opcode: 23, operands: [['amount', 'uint128']] },
-  { name: 'terminateRail', opcode: 24, operands: [] },
-  { name: 'terminateRailBy', opcode: 25, operands: [['operator', 'address']] },
+  { name: 'pay', opcode: 21, operands: [['amount', 'uint128']] },
+  { name: 'lock', opcode: 22, operands: [['amount', 'uint128']] },
+  { name: 'unlock', opcode: 23, operands: [['amount', 'uint128']] },
+  { name: 'setAvailable', opcode: 24, operands: [['amount', 'uint128']] },
+  { name: 'terminateRail', opcode: 25, operands: [] },
+  { name: 'terminateRailBy', opcode: 26, operands: [['operator', 'address']] },
 ] as const satisfies readonly {
   name: string
   opcode: number
