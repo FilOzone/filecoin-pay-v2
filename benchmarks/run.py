@@ -59,6 +59,8 @@ RAIL_RATE_REPRICED = 40
 RAIL_LOCK = 50
 RAIL_DISBURSE = 25
 RAIL_WITHDRAW = 100
+# the native fee is amount/50, so under 50 the auction's credit rewrites a balance and prices nothing
+RAIL_PAY = 100
 # the lockup script leaves room to disburse and unlock before it empties the lockup
 RAIL_AVAILABLE = 200
 RAIL_UNLOCK = 75
@@ -502,6 +504,19 @@ class Runner:
             )
         ).hex()
 
+    def pay_script(self) -> str:
+        """PAY is the one rail op that draws on the payer's balance instead of the lockup."""
+        return "0x" + b"".join(
+            (
+                bytes([SETRAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([PAY]),
+                RAIL_PAY.to_bytes(16, "big"),
+            )
+        ).hex()
+
     def settle_reset_script(self) -> str:
         """SETTLERAIL names its rail outright, so the nested frame it runs in is thrown away."""
         return "0x" + b"".join(
@@ -647,6 +662,8 @@ class Runner:
                  "signature": "executeScript(bytes)", "arguments": [self.rate_ops_script()]},
                 {"name": "executeScript/lockupOps", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.lockup_ops_script()]},
+                {"name": "executeScript/pay", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.pay_script()]},
                 {"name": "executeScript/settleReset", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.settle_reset_script()]},
                 # last: it ends the rail the steps above operate on
