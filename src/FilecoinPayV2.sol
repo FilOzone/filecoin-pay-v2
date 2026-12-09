@@ -757,7 +757,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     }
                     _terminateRail(operator, from, auth.recipient, auth.nonce, auth.token, auth.authenticated);
                 } else {
-                    // Ops.DISBURSEALL, Ops.DISBURSE, Ops.LOCK, Ops.UNLOCK, Ops.SETAVAILABLE
+                    // Ops.DISBURSEALL, Ops.DISBURSE, Ops.PAY, Ops.LOCK, Ops.UNLOCK, Ops.SETAVAILABLE
                     Stream storage stream = _existingRail(auth);
                     uint128 amount;
                     if (method == Ops.DISBURSEALL) {
