@@ -438,8 +438,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint64 nonce
     );
 
-    /// @param nonce high bit is FLAG_CALLBACK, settling through IRailV2 callbacks rather than to
-    /// recipient; the low 31 bits distinguish rails sharing the other arguments
+    /// @inheritdoc IFilecoinPayV2
     function createRail(address from, address recipient, uint64 nonce, uint256 token)
         external
         validToken(token)
