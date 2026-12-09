@@ -58,6 +58,7 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   setRate: ({ rate }) => `Set the selected rail's rate to ${rate} per epoch.`,
   disburseAll: () => "Pay out the selected rail's entire lockup to its recipient.",
   disburse: ({ amount }) => `Pay out ${amount} of the selected rail's lockup to its recipient.`,
+  pay: ({ amount }) => `Pay ${amount} from the payer's balance to the selected rail's recipient.`,
   lock: ({ amount }) => `Move ${amount} from the payer's balance into the selected rail's lockup.`,
   unlock: ({ amount }) => `Move ${amount} from the selected rail's lockup back to the payer's balance.`,
   setAvailable: ({ amount }) => `Lock or unlock funds so the selected rail's lockup becomes exactly ${amount}.`,

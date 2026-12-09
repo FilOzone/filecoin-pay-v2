@@ -7,7 +7,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
 import {ALL, CREATE_RAIL, Permissions} from "../src/lib/Permissions.sol";
-import {RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
+import {FLAG_CALLBACK, RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
@@ -20,6 +20,18 @@ contract RailTest is FilecoinPayTest {
     function expectAuthorized(address user, address operator, Permissions permissions) internal {
         vm.expectEmit(address(payments));
         emit FilecoinPayV2.Authorized(user, operator, permissions);
+        vm.expectEmit(address(payments));
+        emit IERC6909.OperatorSet(user, operator, permissions.isOperator());
+    }
+
+    function expectDeposited(address user, uint256 amount) internal {
+        vm.expectEmit(address(payments));
+        emit IERC6909.Transfer(user, address(0), user, NATIVE_TOKEN, amount);
+    }
+
+    function expectRailCreated(address payer, address payee, address operator, RailId rail, uint64 nonce) internal {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailCreated(payer, payee, operator, NATIVE_TOKEN, rail, nonce);
     }
 
     function expectSettled(RailId rail, uint256 settledUpTo, uint256 amount) internal {
@@ -67,8 +79,6 @@ contract RailTest is FilecoinPayTest {
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
-        vm.expectEmit(address(payments));
-        emit IERC6909.OperatorSet(alice, address(this), false);
         payments.authorize(address(this), CREATE_RAIL);
 
         // operator(20) from(20) token(20) recipient(20) nonce(8)
@@ -80,8 +90,7 @@ contract RailTest is FilecoinPayTest {
             0xe62b29dc118fb8c05baca2cc83efa4cf9fb131608232ff10cb6fa00a89a80bcb,
             "rail id preimage layout changed"
         );
-        vm.expectEmit(address(payments));
-        emit FilecoinPayV2.RailCreated(alice, bob, address(this), NATIVE_TOKEN, expectedRailId, nonce);
+        expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
         RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
         assertEq(RailId.unwrap(rail), RailId.unwrap(expectedRailId));
 
@@ -106,8 +115,6 @@ contract RailTest is FilecoinPayTest {
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
-        vm.expectEmit(address(payments));
-        emit IERC6909.OperatorSet(alice, address(this), false);
         payments.authorize(address(this), CREATE_RAIL);
 
         uint40 createdAt = uint40(vm.getBlockNumber());
@@ -141,8 +148,7 @@ contract RailTest is FilecoinPayTest {
 
         vm.deal(alice, 500);
         vm.prank(alice);
-        vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, address(0), alice, NATIVE_TOKEN, 500);
+        expectDeposited(alice, 500);
         payments.deposit{value: 500}();
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
@@ -208,8 +214,7 @@ contract RailTest is FilecoinPayTest {
         payments.executeScript(ALL & ~CREATE_RAIL, script);
 
         RailId expectedRailId = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
-        vm.expectEmit(address(payments));
-        emit FilecoinPayV2.RailCreated(alice, bob, address(this), NATIVE_TOKEN, expectedRailId, nonce);
+        expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
         expectRateSet(expectedRailId, 5);
         payments.executeScript(script);
 
@@ -249,6 +254,52 @@ contract RailTest is FilecoinPayTest {
         bytes memory foreign = newScript().setRail(alice, bob, nonce + 1).lock(100).build();
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
         payments.executeScript(foreign);
+    }
+
+    function testPayScript() public {
+        vm.prank(alice);
+        expectAuthorized(alice, address(this), CREATE_RAIL);
+        payments.authorize(address(this), CREATE_RAIL);
+
+        vm.deal(alice, 500);
+        vm.prank(alice);
+        expectDeposited(alice, 500);
+        payments.deposit{value: 500}();
+
+        uint64 nonce = FLAG_CALLBACK; // this test should not trigger a callback even with the flag
+        bytes memory script = newScript().createRail(alice, bob, nonce).setRate(500).pay(50).build();
+        RailId rail = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
+        uint256 start = vm.getBlockNumber();
+
+        // the rail is created and settled in one block, so PAY disburses without any RailSettled
+        expectRailCreated(alice, bob, address(this), rail, nonce);
+        expectRateSet(rail, 500);
+        expectDisbursed(rail, address(this), alice, bob, 1, 49);
+        payments.executeScript(script);
+
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertFees(1);
+        assertCheckpoint(alice, 450, 500, uint40(start));
+
+        vm.roll(start + 1);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertFees(1);
+
+        vm.expectRevert(FilecoinPayV2.InsufficientBalance.selector);
+        payments.executeScript(newScript().setRail(alice, bob, nonce).pay(1).build());
+
+        // 450 funds no whole block at 500, so the settle covers nothing
+        expectTerminated(rail, alice);
+        vm.prank(alice);
+        payments.executeScript(newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build());
+
+        assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertFees(1);
+        assertCheckpoint(alice, 450, 0, uint40(start));
     }
 
     function testTransferAllWithDrain() public {
@@ -357,8 +408,6 @@ contract RailTest is FilecoinPayTest {
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
-        vm.expectEmit(address(payments));
-        emit IERC6909.OperatorSet(alice, address(this), false);
         payments.authorize(address(this), CREATE_RAIL);
 
         uint40 createdAt = uint40(vm.getBlockNumber());
@@ -374,8 +423,7 @@ contract RailTest is FilecoinPayTest {
 
         vm.deal(alice, 500);
         vm.prank(alice);
-        vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, address(0), alice, NATIVE_TOKEN, 500);
+        expectDeposited(alice, 500);
         payments.deposit{value: 500}();
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 500);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
@@ -402,20 +450,16 @@ contract RailTest is FilecoinPayTest {
 
         vm.deal(alice, 500);
         vm.prank(alice);
-        vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, address(0), alice, NATIVE_TOKEN, 100);
+        expectDeposited(alice, 100);
         payments.deposit{value: 100}();
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 100);
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
-        vm.expectEmit(address(payments));
-        emit IERC6909.OperatorSet(alice, address(this), false);
         payments.authorize(address(this), CREATE_RAIL);
 
         RailId expectedRailId = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
-        vm.expectEmit(address(payments));
-        emit FilecoinPayV2.RailCreated(alice, bob, address(this), NATIVE_TOKEN, expectedRailId, nonce);
+        expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
         RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
         assertEq(RailId.unwrap(railId), RailId.unwrap(expectedRailId));
 

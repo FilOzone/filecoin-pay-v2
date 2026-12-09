@@ -110,11 +110,12 @@ below, big-endian and tightly packed.
 | 18 | `setRate` | rate: uint88 | 12 |
 | 19 | `disburseAll` | none | 1 |
 | 20 | `disburse` | amount: uint128 | 17 |
-| 21 | `lock` | amount: uint128 | 17 |
-| 22 | `unlock` | amount: uint128 | 17 |
-| 23 | `setAvailable` | amount: uint128 | 17 |
-| 24 | `terminateRail` | none | 1 |
-| 25 | `terminateRailBy` | operator: address | 21 |
+| 21 | `pay` | amount: uint128 | 17 |
+| 22 | `lock` | amount: uint128 | 17 |
+| 23 | `unlock` | amount: uint128 | 17 |
+| 24 | `setAvailable` | amount: uint128 | 17 |
+| 25 | `terminateRail` | none | 1 |
+| 26 | `terminateRailBy` | operator: address | 21 |
 
 `authorize` takes the full `Permissions` value and encodes its low byte; higher bits are dropped, as in
 Solidity.
@@ -138,7 +139,7 @@ Solidity.
     value: parseEther('1'),
   })
   ```
-- Rail ops (`increaseRate`, `decreaseRate`, `setRate`, `disburseAll`, `disburse`, `lock`, `unlock`,
+- Rail ops (`increaseRate`, `decreaseRate`, `setRate`, `disburseAll`, `disburse`, `pay`, `lock`, `unlock`,
   `setAvailable`, `terminateRail`, `terminateRailBy`) act on the rail named by the last `setRail` or
   `createRail`.
 
