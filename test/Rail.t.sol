@@ -7,7 +7,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
 import {ALL, CREATE_RAIL, Permissions} from "../src/lib/Permissions.sol";
-import {RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
+import {FLAG_CALLBACK, RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
@@ -249,6 +249,45 @@ contract RailTest is FilecoinPayTest {
         bytes memory foreign = newScript().setRail(alice, bob, nonce + 1).lock(100).build();
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
         payments.executeScript(foreign);
+    }
+
+    function testPayScript() public {
+        vm.prank(alice);
+        expectAuthorized(alice, address(this), CREATE_RAIL);
+        payments.authorize(address(this), CREATE_RAIL);
+
+        vm.deal(alice, 500);
+        vm.prank(alice);
+        payments.deposit{value: 500}();
+
+        uint64 nonce = FLAG_CALLBACK; // this test should not trigger a callback even with the flag
+        bytes memory script = newScript().createRail(alice, bob, nonce).setRate(500).pay(50).build();
+        RailId rail = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
+
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailCreated(alice, bob, address(this), NATIVE_TOKEN, rail, nonce);
+        expectRateSet(rail, 500);
+        expectDisbursed(rail, address(this), alice, bob, 1, 49);
+        payments.executeScript(script);
+
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 1);
+
+        vm.roll(vm.getBlockNumber() + 1);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 1);
+
+        vm.expectRevert(FilecoinPayV2.InsufficientBalance.selector);
+        payments.executeScript(newScript().setRail(alice, bob, nonce).pay(1).build());
+
+        vm.prank(alice);
+        payments.executeScript(newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build());
+
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 49);
+        assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 1);
     }
 
     function testTransferAllWithDrain() public {
