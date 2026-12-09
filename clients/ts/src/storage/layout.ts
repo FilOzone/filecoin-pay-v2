@@ -7,7 +7,6 @@ import {
   isHex,
   keccak256,
   maxUint256,
-  size,
 } from 'viem'
 import { StorageError } from '../errors/storage.ts'
 
@@ -160,7 +159,7 @@ export function railId(rail: RailKey): Hex {
 }
 
 function wordToBigInt(word: Hex): bigint {
-  if (!isHex(word, { strict: true }) || size(word) !== 32) {
+  if (!isHex(word, { strict: true }) || word.length !== 66) {
     throw new StorageError(`Storage word must be 32 bytes of hex, got ${word}`)
   }
   return hexToBigInt(word)

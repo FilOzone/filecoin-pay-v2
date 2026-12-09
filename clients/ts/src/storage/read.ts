@@ -5,12 +5,14 @@ import {
   type ContractFunctionParameters,
   type Hex,
   hexToBigInt,
+  isHex,
   pad,
   type Transport,
 } from 'viem'
 import { getBlockNumber, getStorageAt, multicall } from 'viem/actions'
 import { filecoinPayV2 } from '../abi/index.ts'
 import { MULTICALL3_ADDRESS } from '../constants.ts'
+import { StorageError } from '../errors/storage.ts'
 import {
   type AccountState,
   accountSlot,
@@ -40,8 +42,13 @@ type MulticallOptions = {
 }
 
 async function readSlot(client: Client<Transport, Chain | undefined>, options: ReadOptions & { slot: Hex }) {
+  const { address, blockNumber, slot } = options
+  const raw = (await getStorageAt(client, { address, blockNumber, slot })) ?? '0x'
+  if (!isHex(raw, { strict: true }) || raw.length > 66) {
+    throw new StorageError(`Storage word must be at most 32 bytes of hex, got ${raw}`)
+  }
   // Nodes may answer an empty slot with a short value.
-  return pad((await getStorageAt(client, options)) ?? '0x', { size: 32 })
+  return pad(raw, { size: 32 })
 }
 
 async function pinBlock(client: Client<Transport, Chain | undefined>, blockNumber?: bigint): Promise<bigint> {
@@ -98,7 +105,8 @@ export namespace readPermissions {
  * @param client - The client to read with.
  * @param options - {@link readPermissions.OptionsType}
  * @returns The `Permissions` bits, to test with `hasPermissions`.
- * @throws viem's errors for an invalid address or a failed read.
+ * @throws viem's errors for an invalid address or a failed read. A {@link StorageError} if the node
+ * returns a word that cannot be unpacked.
  *
  * @example
  * ```ts
@@ -179,8 +187,10 @@ export async function readAccountState(
   client: Client<Transport, Chain | undefined>,
   options: readAccountState.OptionsType
 ): Promise<AccountState> {
+  const slot = accountSlot(options.owner, options.token)
   const blockNumber = await pinBlock(client, options.blockNumber)
-  return accountStateAt(await readCheckpoint(client, { ...options, blockNumber }), blockNumber)
+  const word = await readSlot(client, { address: options.address, blockNumber, slot })
+  return accountStateAt(unpackCheckpoint(word), blockNumber)
 }
 
 export namespace extsloadCall {
@@ -191,7 +201,7 @@ export namespace extsloadCall {
     slot: Hex
   }
 
-  export type OutputType = ContractFunctionParameters<typeof filecoinPayV2, 'pure' | 'view', 'extsload'>
+  export type OutputType = ContractFunctionParameters<typeof filecoinPayV2, 'view', 'extsload'>
 }
 
 /**
@@ -219,13 +229,13 @@ export namespace extsloadCall {
  * const checkpoint = unpackCheckpoint(word)
  * ```
  */
-export function extsloadCall(options: extsloadCall.OptionsType) {
+export function extsloadCall(options: extsloadCall.OptionsType): extsloadCall.OutputType {
   return {
     abi: filecoinPayV2,
     address: options.address,
     functionName: 'extsload',
     args: [options.slot],
-  } satisfies extsloadCall.OutputType
+  }
 }
 
 export namespace readSlots {
@@ -318,12 +328,13 @@ export async function readAccountStates(
   options: readAccountStates.OptionsType
 ): Promise<AccountState[]> {
   if (options.tokens.length === 0) return []
+  const slots = options.tokens.map((token) => accountSlot(options.owner, token))
   const blockNumber = await pinBlock(client, options.blockNumber)
   const words = await readSlots(client, {
     address: options.address,
     multicallAddress: options.multicallAddress,
     blockNumber,
-    slots: options.tokens.map((token) => accountSlot(options.owner, token)),
+    slots,
   })
   return words.map((word) => accountStateAt(unpackCheckpoint(word), blockNumber))
 }

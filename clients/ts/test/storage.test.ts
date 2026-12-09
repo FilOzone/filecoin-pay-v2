@@ -13,8 +13,9 @@ import {
   multicall3Abi,
   numberToHex,
 } from 'viem'
+import { multicall, readContract } from 'viem/actions'
 import { filecoin, filecoinCalibration } from 'viem/chains'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import { filecoinPayV2 } from '../src/abi/index.ts'
 import { hasPermissions, MULTICALL3_ADDRESS, Permissions } from '../src/constants.ts'
 import { isFilecoinPayError, StorageError } from '../src/errors/index.ts'
@@ -71,7 +72,7 @@ const railKey = (rail: RailVector) => ({ ...rail, nonce: BigInt(rail.nonce) })
 const PAY = '0x00000000000000000000000000000000000000fa'
 
 // A client over the vectors' storage that records every request it answers.
-function stubClient(chain?: Chain) {
+function stubClient(chain?: Chain, storageAnswer?: string) {
   const words = new Map<Hex, Hex>([
     ...vectors.accounts.map(({ slot, word }) => [slot, word] as const),
     ...vectors.permissions.map(({ slot, word }) => [slot, word] as const),
@@ -84,7 +85,7 @@ function stubClient(chain?: Chain) {
       request: async ({ method, params }) => {
         requests.push({ method, params })
         if (method === 'eth_blockNumber') return vectors.block
-        if (method === 'eth_getStorageAt') return words.get(params[1])
+        if (method === 'eth_getStorageAt') return storageAnswer ?? words.get(params[1])
         const { args } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data })
         const calls = args?.[0] as readonly { callData: Hex }[]
         return encodeFunctionResult({
@@ -137,10 +138,13 @@ describe('unpack', () => {
     })
   })
 
-  it.each(['0x', '0x00', `0x${'00'.repeat(33)}`, `0x${'zz'.repeat(32)}`])('rejects the word %s', (word) => {
-    expect(() => unpackCheckpoint(word as Hex)).toThrow(StorageError)
-    expect(() => unpackRail(word as Hex)).toThrow(StorageError)
-  })
+  it.each(['0x', '0x00', `0x${'0'.repeat(63)}`, `0x${'00'.repeat(33)}`, `0x${'zz'.repeat(32)}`])(
+    'rejects the word %s',
+    (word) => {
+      expect(() => unpackCheckpoint(word as Hex)).toThrow(StorageError)
+      expect(() => unpackRail(word as Hex)).toThrow(StorageError)
+    }
+  )
 })
 
 describe('accountStateAt', () => {
@@ -244,6 +248,49 @@ describe('readers', () => {
     expect(await readRail(client, { address: PAY, ...railKey(rail), nonce: 99n })).toMatchObject({ exists: false })
   })
 
+  it.each([
+    ['0x0', 0n],
+    ['0x1', 1n],
+  ])('pad the short answer %s', async (answer, value) => {
+    const { client } = stubClient(undefined, answer)
+    expect(await readCheckpoint(client, { address: PAY, ...account })).toEqual({
+      balance: value,
+      drainRate: 0n,
+      modifiedEpoch: 0n,
+    })
+    expect(await readRail(client, { address: PAY, ...railKey(rail) })).toMatchObject({ incomingRate: value })
+    expect(await readPermissions(client, { address: PAY, ...grant })).toBe(value)
+  })
+
+  it.each([`0x${'00'.repeat(33)}`, '0xzzzz'])('reject the answer %s', async (answer) => {
+    const { client } = stubClient(undefined, answer)
+    await expect(readCheckpoint(client, { address: PAY, ...account })).rejects.toThrow(StorageError)
+    await expect(readRail(client, { address: PAY, ...railKey(rail) })).rejects.toThrow(StorageError)
+    await expect(readPermissions(client, { address: PAY, ...grant })).rejects.toThrow(StorageError)
+    await expect(readPermissions(client, { address: PAY, ...grant })).rejects.toThrow(answer)
+  })
+
+  it('a given blockNumber is not fetched again', async () => {
+    const { client, requests } = stubClient()
+    const at = { address: PAY, owner: account.owner, blockNumber: 1055n } as const
+    expect((await readAccountState(client, { ...at, token: account.token })).epoch).toBe(1055n)
+    expect((await readAccountStates(client, { ...at, tokens: [account.token] }))[0].epoch).toBe(1055n)
+    expect(requests.map(({ method }) => method)).toEqual(['eth_getStorageAt', 'eth_call'])
+  })
+
+  it('an invalid address makes no request', async () => {
+    const { client, requests } = stubClient()
+    const owner = account.owner.replace('A11c', 'a11C') as Address
+    expect(owner).not.toBe(account.owner)
+    await expect(readAccountState(client, { address: PAY, owner, token: account.token })).rejects.toThrow(
+      InvalidAddressError
+    )
+    await expect(readAccountStates(client, { address: PAY, owner, tokens: [account.token] })).rejects.toThrow(
+      InvalidAddressError
+    )
+    expect(requests).toEqual([])
+  })
+
   it('readAccountState pins the storage read to the block it fetched', async () => {
     const { client, requests } = stubClient()
     const state = await readAccountState(client, { address: PAY, owner: account.owner, token: account.token })
@@ -317,5 +364,14 @@ describe('readers', () => {
       functionName: 'extsload',
       args: [rail.railId],
     })
+  })
+
+  it('extsloadCall.OutputType reads as a word', () => {
+    const { client } = stubClient()
+    const call: extsloadCall.OutputType = extsloadCall({ address: PAY, slot: rail.railId })
+    expectTypeOf(() => readContract(client, call)).returns.resolves.toEqualTypeOf<Hex>()
+    expectTypeOf(() => multicall(client, { allowFailure: false, contracts: [call] })).returns.resolves.toEqualTypeOf<
+      [Hex]
+    >()
   })
 })
