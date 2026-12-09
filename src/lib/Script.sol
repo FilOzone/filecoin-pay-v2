@@ -300,6 +300,15 @@ library ScriptBuilderLibrary {
         return scriptBuilder;
     }
 
+    function pay(ScriptBuilder scriptBuilder, uint128 amount) internal pure returns (ScriptBuilder) {
+        assembly ("memory-safe") {
+            let buf := mload(0x40)
+            mstore(buf, or(shl(248, PAY), shl(120, amount)))
+            mstore(0x40, add(17, buf))
+        }
+        return scriptBuilder;
+    }
+
     function lock(ScriptBuilder scriptBuilder, uint128 amount) internal pure returns (ScriptBuilder) {
         assembly ("memory-safe") {
             let buf := mload(0x40)
