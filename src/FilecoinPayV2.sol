@@ -766,7 +766,9 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                         (amount, curr) = curr.nextU128();
                     }
                     if (method <= Ops.PAY) {
-                        (method == Ops.PAY ? _pay : _disburse)(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
+                        (method == Ops.PAY
+                                ? _pay
+                                : _disburse)(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
                     } else {
                         bool increase = method != Ops.UNLOCK;
                         if (method == Ops.SETAVAILABLE) {
