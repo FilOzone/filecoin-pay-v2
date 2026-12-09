@@ -282,6 +282,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     /// @param add moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool add) internal {
         if (add) {
+            // FIXME should this use _debit?
             Checkpoint memory latest = from.latest;
             require(current(latest) >= amount, InsufficientBalance());
             unchecked {
@@ -424,6 +425,18 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint128 amount
     ) internal {
         stream.state.available -= amount;
+        _creditWithFee(stream, recipient, operator, from, token, uint256(amount));
+    }
+
+    function _pay(
+        Stream storage stream,
+        address operator,
+        address from,
+        address recipient,
+        uint256 token,
+        uint128 amount
+    ) internal {
+        _debit(users[from].accounts[token], amount);
         _creditWithFee(stream, recipient, operator, from, token, uint256(amount));
     }
 
@@ -758,8 +771,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     } else {
                         (amount, curr) = curr.nextU128();
                     }
-                    if (method < Ops.LOCK) {
+                    if (method < Ops.PAY) {
                         _disburse(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
+                    } else if (method == Ops.PAY) {
+                        _pay(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
                     } else {
                         bool increase = method != Ops.UNLOCK;
                         if (method == Ops.SETAVAILABLE) {
