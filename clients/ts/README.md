@@ -135,6 +135,9 @@ slots, unpacks the words and reads them.
 The layout follows `src/lib/User.sol` and `src/lib/RailId.sol`. The tests check it against
 [`vectors/storage.json`](../../vectors/storage.json), which is generated from the contract.
 
+A rail's `incomingRate` is what the payer is charged per epoch. The contract takes a fee from each
+payment, so the recipient receives less than the rate.
+
 Which balance to read:
 
 - The contract's `balanceOf(owner, token)` gives the spendable balance now, and nothing else.

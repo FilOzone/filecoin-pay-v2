@@ -26,7 +26,7 @@ export type Checkpoint = {
 
 /** The stored state of one rail, as packed in its slot. */
 export type Rail = {
-  /** What the rail pays its recipient, per epoch. */
+  /** What the rail charges its payer, per epoch. The recipient receives it less the contract's fee. */
   incomingRate: bigint
   /** The epoch the rail is settled up to. Zero only for a rail that does not exist. */
   settledUpTo: bigint
