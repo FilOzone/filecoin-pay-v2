@@ -429,7 +429,7 @@ class Runner:
             )
         ).hex()
 
-    def set_rail_script(self) -> str:
+    def lock_script(self) -> str:
         """SETRAIL reaches the rail the preceding script created, which LOCK then draws on."""
         return "0x" + b"".join(
             (
@@ -651,8 +651,8 @@ class Runner:
                  "arguments": [self.operator] + rail},
                 {"name": "executeScript/createRail", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.create_rail_script()]},
-                {"name": "executeScript/setRail", "sender": self.operator,
-                 "signature": "executeScript(bytes)", "arguments": [self.set_rail_script()]},
+                {"name": "executeScript/lock", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.lock_script()]},
                 {"name": "depositTo (native)", "sender": self.alice,
                  "signature": "depositTo(address)", "arguments": [self.bob], "value": RAIL_DEPOSIT},
                 {"name": "withdraw (native)", "sender": self.alice,
