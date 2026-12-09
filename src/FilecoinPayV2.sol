@@ -282,12 +282,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     /// @param add moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool add) internal {
         if (add) {
-            Checkpoint memory latest = from.latest;
-            require(current(latest) >= amount, InsufficientBalance());
-            unchecked {
-                latest.balance -= amount;
-            }
-            from.latest = latest;
+            _debit(from, amount);
             unchecked {
                 stream.state.available += amount;
             }
@@ -424,6 +419,18 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint128 amount
     ) internal {
         stream.state.available -= amount;
+        _creditWithFee(stream, recipient, operator, from, token, uint256(amount));
+    }
+
+    function _pay(
+        Stream storage stream,
+        address operator,
+        address from,
+        address recipient,
+        uint256 token,
+        uint128 amount
+    ) internal {
+        _debit(users[from].accounts[token], amount);
         _creditWithFee(stream, recipient, operator, from, token, uint256(amount));
     }
 
@@ -749,7 +756,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     }
                     _terminateRail(operator, from, auth.recipient, auth.nonce, auth.token, auth.authenticated);
                 } else {
-                    // Ops.DISBURSEALL, Ops.DISBURSE, Ops.LOCK, Ops.UNLOCK, Ops.SETAVAILABLE
+                    // Ops.DISBURSEALL, Ops.DISBURSE, Ops.PAY, Ops.LOCK, Ops.UNLOCK, Ops.SETAVAILABLE
                     Stream storage stream = _existingRail(auth);
                     uint128 amount;
                     if (method == Ops.DISBURSEALL) {
@@ -757,8 +764,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     } else {
                         (amount, curr) = curr.nextU128();
                     }
-                    if (method < Ops.LOCK) {
-                        _disburse(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
+                    if (method <= Ops.PAY) {
+                        (method == Ops.PAY
+                                ? _pay
+                                : _disburse)(stream, auth.authenticated, auth.from, auth.recipient, auth.token, amount);
                     } else {
                         bool increase = method != Ops.UNLOCK;
                         if (method == Ops.SETAVAILABLE) {

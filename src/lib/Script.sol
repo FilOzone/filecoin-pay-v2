@@ -30,12 +30,13 @@ uint256 constant DECREASERATE = 17;
 uint256 constant SETRATE = 18;
 uint256 constant DISBURSEALL = 19;
 uint256 constant DISBURSE = 20;
-uint256 constant LOCK = 21;
-uint256 constant UNLOCK = 22;
-uint256 constant SETAVAILABLE = 23;
+uint256 constant PAY = 21;
+uint256 constant LOCK = 22;
+uint256 constant UNLOCK = 23;
+uint256 constant SETAVAILABLE = 24;
 // the operator terminates the rail its own identity derives; the payer names the operator instead
-uint256 constant TERMINATERAIL = 24;
-uint256 constant TERMINATERAILBY = 25;
+uint256 constant TERMINATERAIL = 25;
+uint256 constant TERMINATERAILBY = 26;
 
 /// @dev Concatenate scripts without leaking memory, unlike concat(bytes, bytes)
 /// @dev Important: do not allocate memory when building scripts
@@ -294,6 +295,15 @@ library ScriptBuilderLibrary {
         assembly ("memory-safe") {
             let buf := mload(0x40)
             mstore(buf, or(shl(248, DISBURSE), shl(120, amount)))
+            mstore(0x40, add(17, buf))
+        }
+        return scriptBuilder;
+    }
+
+    function pay(ScriptBuilder scriptBuilder, uint128 amount) internal pure returns (ScriptBuilder) {
+        assembly ("memory-safe") {
+            let buf := mload(0x40)
+            mstore(buf, or(shl(248, PAY), shl(120, amount)))
             mstore(0x40, add(17, buf))
         }
         return scriptBuilder;

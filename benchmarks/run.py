@@ -32,8 +32,8 @@ SETRAIL, CREATERAIL, SETTLERAIL = 6, 7, 8
 WITHDRAW, DEPOSIT, WITHDRAWTO, DEPOSITTO = 9, 10, 11, 12
 TRANSFER, TRANSFERFROM, TRANSFERALL = 13, 14, 15
 INCREASERATE, DECREASERATE, SETRATE = 16, 17, 18
-DISBURSEALL, DISBURSE, LOCK, UNLOCK, SETAVAILABLE = 19, 20, 21, 22, 23
-TERMINATERAIL, TERMINATERAILBY = 24, 25
+DISBURSEALL, DISBURSE, PAY, LOCK, UNLOCK, SETAVAILABLE = 19, 20, 21, 22, 23, 24
+TERMINATERAIL, TERMINATERAILBY = 25, 26
 NATIVE = "0x" + "00" * 20
 # canonical Filecoin mainnet tokens; the constructor only records them, so neither is deployed here
 WFIL = "0x60E1773636CF5E4A227d9AC24F20fEca034ee25A"
@@ -59,6 +59,8 @@ RAIL_RATE_REPRICED = 40
 RAIL_LOCK = 50
 RAIL_DISBURSE = 25
 RAIL_WITHDRAW = 100
+# the native fee is amount/50, so under 50 the auction's credit rewrites a balance and prices nothing
+RAIL_PAY = 100
 # the lockup script leaves room to disburse and unlock before it empties the lockup
 RAIL_AVAILABLE = 200
 RAIL_UNLOCK = 75
@@ -440,7 +442,7 @@ class Runner:
             )
         ).hex()
 
-    def set_rail_script(self) -> str:
+    def lock_script(self) -> str:
         """SETRAIL reaches the rail the preceding script created, which LOCK then draws on."""
         return "0x" + b"".join(
             (
@@ -512,6 +514,19 @@ class Runner:
                 bytes([UNLOCK]),
                 RAIL_UNLOCK.to_bytes(16, "big"),
                 bytes([DISBURSEALL]),
+            )
+        ).hex()
+
+    def pay_script(self) -> str:
+        """PAY is the one rail op that draws on the payer's balance instead of the lockup."""
+        return "0x" + b"".join(
+            (
+                bytes([SETRAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([PAY]),
+                RAIL_PAY.to_bytes(16, "big"),
             )
         ).hex()
 
@@ -715,8 +730,8 @@ class Runner:
                  "arguments": [self.operator] + rail},
                 {"name": "executeScript/createRail", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.create_rail_script()]},
-                {"name": "executeScript/setRail", "sender": self.operator,
-                 "signature": "executeScript(bytes)", "arguments": [self.set_rail_script()]},
+                {"name": "executeScript/lock", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.lock_script()]},
                 {"name": "depositTo (native)", "sender": self.alice,
                  "signature": "depositTo(address)", "arguments": [self.bob], "value": RAIL_DEPOSIT},
                 {"name": "withdraw (native)", "sender": self.alice,
@@ -726,6 +741,8 @@ class Runner:
                  "signature": "executeScript(bytes)", "arguments": [self.rate_ops_script()]},
                 {"name": "executeScript/lockupOps", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.lockup_ops_script()]},
+                {"name": "executeScript/pay", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.pay_script()]},
                 {"name": "executeScript/settleReset", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.settle_reset_script()]},
                 # it ends the rail the steps above operate on

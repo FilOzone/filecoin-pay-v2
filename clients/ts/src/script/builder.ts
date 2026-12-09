@@ -135,6 +135,8 @@ export interface ScriptBuilder {
   disburseAll(): ScriptBuilder
   /** Pays out `amount` (`uint128`) of the selected rail's lockup to its recipient. */
   disburse(amount: bigint): ScriptBuilder
+  /** Pays `amount` (`uint128`) from the payer's balance to the selected rail's recipient. */
+  pay(amount: bigint): ScriptBuilder
   /** Moves `amount` (`uint128`) from the payer's balance into the selected rail's lockup. */
   lock(amount: bigint): ScriptBuilder
   /** Moves `amount` (`uint128`) from the selected rail's lockup back to the payer's balance. */

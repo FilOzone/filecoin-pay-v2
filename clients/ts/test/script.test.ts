@@ -62,7 +62,7 @@ describe('vectors', () => {
 
   it('cover every op in the table', () => {
     const inVectors = new Set(cases.flatMap((c) => c.ops.map((op) => op.op)))
-    expect(ops).toHaveLength(26)
+    expect(ops).toHaveLength(27)
     expect([...inVectors].sort()).toEqual(ops.map((op) => op.name).sort())
   })
 })
@@ -134,9 +134,9 @@ it('isFilecoinPayError does not match a plain Error', () => {
 
 describe('decodeScript', () => {
   it('rejects an unknown opcode with its offset', () => {
-    const error = thrown(() => decodeScript('0x00011a'))
+    const error = thrown(() => decodeScript('0x00011b'))
     expect(error).toBeInstanceOf(ScriptError)
-    expect(error.message).toContain('opcode 26')
+    expect(error.message).toContain('opcode 27')
     expect(error.message).toContain('offset 2')
   })
 
