@@ -184,7 +184,7 @@ describe('describeScript', () => {
     [Permissions.TRANSFER, 'TRANSFER'],
     [Permissions.CREATE_RAIL | Permissions.TRANSFER, 'TRANSFER | CREATE_RAIL'],
     [Permissions.NONE, 'NONE'],
-    [0xffn, 'DEPOSIT | WITHDRAW | TRANSFER | CREATE_RAIL | APPROVE | AUTHORIZE | 0xc0'],
+    [0xffn, 'DEPOSIT | WITHDRAW | TRANSFER | CREATE_RAIL | MODIFY_RAILS | AUTHORIZE | TERMINATE_RAIL | 0x80'],
   ])('names the permissions %i as %s', (permissions, names) => {
     const [sentence] = describeScript(createScript().authorize(A, permissions).build())
     expect(sentence).toContain(`to ${names}, up to`)

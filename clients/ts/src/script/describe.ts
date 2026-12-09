@@ -3,7 +3,15 @@ import { FLAG_CALLBACK, NATIVE_TOKEN, Permissions } from '../constants.ts'
 import { type DecodedOp, decodeScript } from './decode.ts'
 import type { OpName } from './ops.ts'
 
-const PERMISSION_BITS = ['DEPOSIT', 'WITHDRAW', 'TRANSFER', 'CREATE_RAIL', 'APPROVE', 'AUTHORIZE'] as const
+const PERMISSION_BITS = [
+  'DEPOSIT',
+  'WITHDRAW',
+  'TRANSFER',
+  'CREATE_RAIL',
+  'MODIFY_RAILS',
+  'AUTHORIZE',
+  'TERMINATE_RAIL',
+] as const
 
 function permissionNames(permissions: bigint): string {
   const names: string[] = PERMISSION_BITS.filter((name) => permissions & Permissions[name])

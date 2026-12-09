@@ -2,7 +2,7 @@
 
 exports[`describeScript > describes authorize 1`] = `
 [
-  "Set the permissions of 0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce over the current account to DEPOSIT | WITHDRAW | TRANSFER | CREATE_RAIL | APPROVE | AUTHORIZE | 0xc0, up to those the script holds.",
+  "Set the permissions of 0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce over the current account to DEPOSIT | WITHDRAW | TRANSFER | CREATE_RAIL | MODIFY_RAILS | AUTHORIZE | TERMINATE_RAIL | 0x80, up to those the script holds.",
 ]
 `;
 

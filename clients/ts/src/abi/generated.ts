@@ -925,5 +925,10 @@ export const filecoinPayV2Abi = [
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "UnknownOp",
+    "inputs": []
   }
 ] as const

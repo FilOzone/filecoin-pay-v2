@@ -123,7 +123,7 @@ Each ERC-6909 and rail operation below them is measured from the baseline, with 
 | `approve` | 46,599 | 18,791,187 | 403x |
 | `transferFrom` | 60,263 | 35,949,095 | 597x |
 | `setOperator` | 45,860 | 18,744,734 | 409x |
-| `authorize(operator, CREATE_RAIL)` | 45,835 | 18,684,283 | 408x |
+| `authorize(operator, CREATE_RAIL \| TERMINATE_RAIL)` | 45,835 | 18,684,283 | 408x |
 | `createRail` | 49,586 | 19,693,248 | 397x |
 | `deposit (native)` | 45,907 | 18,625,075 | 406x |
 | `modifyRate` | 39,501 | 28,302,323 | 716x |
@@ -147,7 +147,7 @@ Each ERC-6909 and rail operation below them is measured from the baseline, with 
 | `approve` | 80.4% | 11.9% | 2.8% | 4.9% |
 | `transferFrom` | 83.4% | 11.5% | 2.4% | 2.7% |
 | `setOperator` | 80.6% | 12.0% | 2.7% | 4.7% |
-| `authorize(operator, CREATE_RAIL)` | 80.9% | 11.9% | 2.7% | 4.4% |
+| `authorize(operator, CREATE_RAIL \| TERMINATE_RAIL)` | 80.9% | 11.9% | 2.7% | 4.4% |
 | `createRail` | 78.2% | 13.9% | 3.0% | 4.9% |
 | `deposit (native)` | 81.2% | 12.0% | 2.8% | 4.0% |
 | `modifyRate` | 80.3% | 13.5% | 2.8% | 3.4% |

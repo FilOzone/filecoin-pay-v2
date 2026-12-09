@@ -7,7 +7,9 @@ import {
     CREATE_RAIL,
     DEPOSIT,
     DEPOSIT_TO,
+    MODIFY_RAILS,
     Permissions,
+    TERMINATE_RAIL,
     TRANSFER,
     WITHDRAW,
     WITHDRAW_TO
@@ -48,6 +50,27 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         return newScript().setToken(address(token));
     }
 
+    /// @dev ALICE operates a rail BOB pays, at a rate and with a lockup the disburse ops draw on
+    function _railScript() internal returns (ScriptBuilder) {
+        vm.prank(BOB);
+        payments.authorize(ALICE, CREATE_RAIL);
+        vm.startPrank(ALICE);
+        payments.createRail(BOB, CAROL, 0, tokenId);
+        payments.modifyRate(BOB, CAROL, 0, tokenId, 10);
+        payments.lock(BOB, CAROL, 0, tokenId, 200);
+        vm.stopPrank();
+        return _script().setRail(BOB, CAROL, 0);
+    }
+
+    function _requiresModifyRails(bytes memory script) internal {
+        _rejects(~MODIFY_RAILS, script);
+        _allows(MODIFY_RAILS, script);
+    }
+
+    function _assertDrainRate(uint88 drainRate) internal view {
+        assertEq(payments.latest(BOB, tokenId).drainRate, drainRate);
+    }
+
     function _rejects(Permissions scope, bytes memory script) internal {
         vm.prank(ALICE);
         vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, ALICE, ALICE));
@@ -61,7 +84,7 @@ contract ScriptPermissionsTest is FilecoinPayTest {
 
     function testAuthorize() public {
         bytes memory script = newScript().authorize(CAROL, ALL).build();
-        _rejects(ALL & ~AUTHORIZE, script);
+        _rejects(~AUTHORIZE, script);
         vm.expectEmit(address(payments));
         emit FilecoinPayV2.Authorized(ALICE, CAROL, AUTHORIZE);
         _allows(AUTHORIZE, script);
@@ -79,10 +102,10 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         RailId rail = payments.createRail(BOB, CAROL, 0, tokenId);
 
         bytes memory script = _script().setRail(BOB, CAROL, 0).terminateRail().build();
-        _rejects(ALL & ~CREATE_RAIL, script);
+        _rejects(~MODIFY_RAILS, script);
         vm.expectEmit(address(payments));
         emit FilecoinPayV2.RailTerminated(rail, ALICE);
-        _allows(CREATE_RAIL, script);
+        _allows(MODIFY_RAILS, script);
     }
 
     function testTerminateRailBy() public {
@@ -94,15 +117,16 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         RailId rail = payments.createRail(ALICE, CAROL, 0, tokenId);
 
         bytes memory script = _script().setRail(ALICE, CAROL, 0).terminateRailBy(BOB).build();
-        _rejects(ALL & ~CREATE_RAIL, script);
+        // the bit BOB holds to open the rail is not the bit that ends it
+        _rejects(~TERMINATE_RAIL, script);
         vm.expectEmit(address(payments));
         emit FilecoinPayV2.RailTerminated(rail, ALICE);
-        _allows(CREATE_RAIL, script);
+        _allows(TERMINATE_RAIL, script);
     }
 
     function testDeposit() public {
         bytes memory script = _script().deposit(100).build();
-        _rejects(ALL & ~DEPOSIT, script);
+        _rejects(~DEPOSIT, script);
         _allows(DEPOSIT, script);
         assertEq(payments.balanceOf(ALICE, tokenId), 600);
     }
@@ -118,7 +142,7 @@ contract ScriptPermissionsTest is FilecoinPayTest {
 
     function testWithdraw() public {
         bytes memory script = _script().withdraw(100).build();
-        _rejects(ALL & ~WITHDRAW, script);
+        _rejects(~WITHDRAW, script);
         _allows(WITHDRAW, script);
         assertEq(token.balanceOf(ALICE), 600);
     }
@@ -133,14 +157,14 @@ contract ScriptPermissionsTest is FilecoinPayTest {
 
     function testTransfer() public {
         bytes memory script = _script().transfer(BOB, 100).build();
-        _rejects(ALL & ~TRANSFER, script);
+        _rejects(~TRANSFER, script);
         _allows(TRANSFER, script);
         assertEq(payments.balanceOf(BOB, tokenId), 600);
     }
 
     function testTransferFrom() public {
         bytes memory script = _script().transferFrom(CAROL, 100, BOB).build();
-        _rejects(ALL & ~TRANSFER, script);
+        _rejects(~TRANSFER, script);
         _allows(TRANSFER, script);
         assertEq(payments.balanceOf(CAROL, tokenId), 100);
         assertEq(payments.allowance(BOB, ALICE, tokenId), 0);
@@ -148,9 +172,63 @@ contract ScriptPermissionsTest is FilecoinPayTest {
 
     function testTransferAll() public {
         bytes memory script = _script().transferAll(BOB).build();
-        _rejects(ALL & ~TRANSFER, script);
+        _rejects(~TRANSFER, script);
         _allows(TRANSFER, script);
         assertEq(payments.balanceOf(ALICE, tokenId), 0);
         assertEq(payments.balanceOf(BOB, tokenId), 1000);
+    }
+
+    /// @dev the byte above the ops lands in the terminate branch, which no table entry gates
+    function testUnknownOp() public {
+        bytes memory script = abi.encodePacked(_railScript().build(), uint8(27));
+        vm.prank(ALICE);
+        vm.expectRevert(FilecoinPayV2.UnknownOp.selector);
+        payments.executeScript(script);
+    }
+
+    function testSetRate() public {
+        _requiresModifyRails(_railScript().setRate(20).build());
+        _assertDrainRate(20);
+    }
+
+    function testIncreaseRate() public {
+        _requiresModifyRails(_railScript().increaseRate(5).build());
+        _assertDrainRate(15);
+    }
+
+    function testDecreaseRate() public {
+        _requiresModifyRails(_railScript().decreaseRate(5).build());
+        _assertDrainRate(5);
+    }
+
+    function testLock() public {
+        _requiresModifyRails(_railScript().lock(100).build());
+        assertEq(payments.balanceOf(BOB, tokenId), 200);
+    }
+
+    function testUnlock() public {
+        _requiresModifyRails(_railScript().unlock(100).build());
+        assertEq(payments.balanceOf(BOB, tokenId), 400);
+    }
+
+    function testSetAvailable() public {
+        _requiresModifyRails(_railScript().setAvailable(50).build());
+        assertEq(payments.balanceOf(BOB, tokenId), 450);
+    }
+
+    function testDisburse() public {
+        _requiresModifyRails(_railScript().disburse(100).build());
+        assertEq(payments.balanceOf(CAROL, tokenId), 96);
+    }
+
+    function testDisburseAll() public {
+        _requiresModifyRails(_railScript().disburseAll().build());
+        assertEq(payments.balanceOf(CAROL, tokenId), 192);
+    }
+
+    function testPay() public {
+        _requiresModifyRails(_railScript().pay(100).build());
+        assertEq(payments.balanceOf(BOB, tokenId), 200);
+        assertEq(payments.balanceOf(CAROL, tokenId), 96);
     }
 }

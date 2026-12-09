@@ -150,7 +150,7 @@ export interface ScriptBuilder {
    * lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the
    * payer, the whole lockup is paid to the recipient. On a rail with `FLAG_CALLBACK`, the lockup
    * includes settled amounts the operator has not disbursed, which return to the payer with the rest.
-   * In a script this needs the `CREATE_RAIL` permission.
+   * In a script this needs the `MODIFY_RAILS` permission.
    */
   terminateRail(): ScriptBuilder
   /**
@@ -158,7 +158,7 @@ export interface ScriptBuilder {
    *
    * The rail's entire remaining lockup is paid to its recipient, even when nothing is owed: none
    * returns to the payer. The selection supplies only the recipient and nonce: its payer is ignored.
-   * In a script this needs the `CREATE_RAIL` permission.
+   * In a script this needs the `TERMINATE_RAIL` permission.
    *
    * @param operator - The rail's operator.
    */

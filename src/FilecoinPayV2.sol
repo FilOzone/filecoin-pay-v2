@@ -18,11 +18,12 @@ import {
     ALL,
     AUTHORIZE_U256,
     CREATE_RAIL,
-    CREATE_RAIL_U256,
     DEPOSIT_TO_U256,
     DEPOSIT_U256,
+    MODIFY_RAILS_U256,
     NONE,
     Permissions,
+    TERMINATE_RAIL_U256,
     TRANSFER_U256,
     WITHDRAW_TO_U256,
     WITHDRAW_U256
@@ -39,7 +40,12 @@ uint256 constant PERMISSION_BY_OP = (AUTHORIZE_U256 << (8 * Ops.AUTHORIZE)) | (W
     | (DEPOSIT_U256 << (8 * Ops.DEPOSIT)) | (WITHDRAW_TO_U256 << (8 * Ops.WITHDRAWTO))
     | (DEPOSIT_TO_U256 << (8 * Ops.DEPOSITTO)) | (TRANSFER_U256 << (8 * Ops.TRANSFER))
     | (TRANSFER_U256 << (8 * Ops.TRANSFERFROM)) | (TRANSFER_U256 << (8 * Ops.TRANSFERALL))
-    | (CREATE_RAIL_U256 << (8 * Ops.TERMINATERAIL)) | (CREATE_RAIL_U256 << (8 * Ops.TERMINATERAILBY));
+    | (MODIFY_RAILS_U256 << (8 * Ops.INCREASERATE)) | (MODIFY_RAILS_U256 << (8 * Ops.DECREASERATE))
+    | (MODIFY_RAILS_U256 << (8 * Ops.SETRATE)) | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSEALL))
+    | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSE)) | (MODIFY_RAILS_U256 << (8 * Ops.PAY))
+    | (MODIFY_RAILS_U256 << (8 * Ops.LOCK)) | (MODIFY_RAILS_U256 << (8 * Ops.UNLOCK))
+    | (MODIFY_RAILS_U256 << (8 * Ops.SETAVAILABLE)) | (MODIFY_RAILS_U256 << (8 * Ops.TERMINATERAIL))
+    | (TERMINATE_RAIL_U256 << (8 * Ops.TERMINATERAILBY));
 
 contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     using ScriptReading for bytes;
@@ -484,6 +490,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint256 token;
     }
     error Unauthorized(address user, address operator);
+    error UnknownOp();
 
     function _existingRail(Auth memory auth) internal view returns (Stream storage stream) {
         return _existingRail(auth.authenticated, auth.from, auth.recipient, auth.token, auth.nonce);
@@ -747,7 +754,9 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     }
                     _setRate(stream, users[auth.from].accounts[auth.token], previousRate, rate);
                 } else if (method >= Ops.TERMINATERAIL) {
-                    // Ops.TERMINATERAIL, Ops.TERMINATERAILBY
+                    // Ops.TERMINATERAIL, Ops.TERMINATERAILBY, and the only branch a byte above the
+                    // ops reaches, which the table would let through with no permission at all
+                    require(method <= Ops.TERMINATERAILBY, UnknownOp());
                     address operator = auth.authenticated;
                     address from = auth.from;
                     if (method == Ops.TERMINATERAILBY) {
