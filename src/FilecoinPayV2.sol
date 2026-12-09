@@ -282,13 +282,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     /// @param add moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool add) internal {
         if (add) {
-            // FIXME should this use _debit?
-            Checkpoint memory latest = from.latest;
-            require(current(latest) >= amount, InsufficientBalance());
-            unchecked {
-                latest.balance -= amount;
-            }
-            from.latest = latest;
+            _debit(from, amount);
             unchecked {
                 stream.state.available += amount;
             }
