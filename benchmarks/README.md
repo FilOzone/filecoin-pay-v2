@@ -112,7 +112,6 @@ The seven deployment and funding steps precede the prefill and the baseline snap
 Every other operation is measured from the baseline, with 2048 accounts already present.
 
 The findings below were taken against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.0) and `anvil` v1.9.0, before the callback rows were added, so the spans they quote cover that run's operations only.
-Every transaction succeeded, every trace total matched its receipt, and a further run from a fresh node reproduced every number and every per-charge milligas aggregate exactly.
 
 ## Findings
 

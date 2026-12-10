@@ -41,7 +41,8 @@ USDFC = "0x80B98d3aa09ffff255c3ba4A241111Ff1262F045"
 # src/lib/Permissions.sol, suffixed so no permission reads as one of the opcodes above
 ALL_PERMISSION = (1 << 256) - 1
 TRANSFER_PERMISSION = 1 << 2
-CREATE_RAIL_PERMISSION = 1 << 3
+CREATE_RAIL_PERMISSION = 1 << 4
+TERMINATE_RAIL_PERMISSION = 1 << 5
 
 # test/Auth.t.sol:testPushSudoDepositPopDeposit
 SUDO_DEPOSIT = 100
@@ -697,9 +698,10 @@ class Runner:
                  "signature": "executeScript(bytes)", "arguments": [self.move_ops_script()]},
             ],
             "rails": [
-                {"name": "authorize(operator, CREATE_RAIL)", "sender": self.alice,
+                # TERMINATE_RAIL for the sudoed TERMINATERAILBY in terminate_ops_script
+                {"name": "authorize(operator, CREATE_RAIL | TERMINATE_RAIL)", "sender": self.alice,
                  "signature": "authorize(address,uint256)",
-                 "arguments": [self.operator, str(CREATE_RAIL_PERMISSION)]},
+                 "arguments": [self.operator, str(CREATE_RAIL_PERMISSION | TERMINATE_RAIL_PERMISSION)]},
                 {"name": "createRail", "sender": self.operator,
                  "signature": "createRail(address,address,uint64,uint256)", "arguments": rail},
                 {"name": "deposit (native)", "sender": self.alice,
