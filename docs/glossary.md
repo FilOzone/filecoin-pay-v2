@@ -1,0 +1,39 @@
+# Glossary
+
+Terms used in this repository and in [architecture.md](architecture.md).
+
+| Term | Meaning |
+|---|---|
+| **Filecoin Pay** (Pay) | The payments contract of Filecoin Onchain Cloud. Clients deposit tokens and pay storage providers through rails. |
+| **v1 / v2** | v1 (`FilecoinPayV1`, in `FilOzone/filecoin-pay`) is live on mainnet. v2 (`FilecoinPayV2`, this repository) is a new contract, not an upgrade. |
+| **Account** | One user's balance of one token inside Pay. Tokens follow ERC-6909; the token id is the token's address, and `0` is native FIL. |
+| **Checkpoint** | The stored state of an account: `balance`, `drainRate` and `modifiedEpoch`, packed in one storage slot. The spendable balance is computed from it. |
+| **Drain rate** | The sum of the rates of every rail an account pays. It is how fast the account's balance falls per epoch. |
+| **Epoch** | A Filecoin block height. Rates are amounts per epoch. |
+| **Rail** | A payment stream from a payer to a recipient, run by an operator. It has a rate, the epoch it is settled up to, and a lockup. |
+| **Rail id** | `keccak256(operator, payer, token, recipient, nonce)`. It is also the rail's storage slot. A terminated rail's id can be used again. |
+| **Nonce** | A `uint64` the operator picks to tell apart rails that share the other four values. Its top bit is `FLAG_CALLBACK`. |
+| **Payer** (`from`) | The account a rail draws from. |
+| **Recipient** (payee) | The account a rail pays. For storage, the storage provider. |
+| **Operator** | The account that created a rail and controls it, usually an app's contract such as FWSS. It needs the payer's `CREATE_RAIL` permission to open a rail. |
+| **FWSS** | Filecoin Warm Storage Service (`FilOzone/filecoin-services`), the main operator. It pays storage providers for data sets they prove with PDP. |
+| **Lockup** (`available`) | Funds moved out of the payer's balance and held on a rail. Only the operator can add to it, release it or pay it out. |
+| **Settle** | Pay the amount a rail accrued since it was last settled, up to the current epoch or to where the payer's balance lasts. |
+| **Funded until** | The epoch an account's balance lasts to at its current drain rate. Settlement cannot pass it. |
+| **Debt** | Epochs after an account's balance ran out. Nothing is paid for them until the payer deposits again or the rail is terminated. |
+| **Plain rail** | A rail without `FLAG_CALLBACK`. Settled amounts go straight to the recipient. |
+| **Callback rail** | A rail with `FLAG_CALLBACK`. Settled amounts go into the lockup, and Pay calls the operator, which returns a script deciding what to pay out and what to return. |
+| **Disburse** | Pay an amount from a rail's lockup to its recipient. |
+| **Pay** (operation) | Pay an amount from the payer's balance straight to a rail's recipient, without going through the lockup. |
+| **Terminate** | End a rail. It is settled, its lockup is split between recipient and payer, and it is deleted, all in one transaction. |
+| **Fee** | The share Pay keeps from every payout to a recipient. It goes to the auction contract. |
+| **Auction** | A contract deployed by Pay that sells collected fees for FIL. |
+| **Permissions** | A bitmask an account grants another account with `authorize`. It says which operations the holder may run on the account's behalf. |
+| **Script** | A byte string of operations run in one transaction by `executeScript`. |
+| **Opcode** | The first byte of a script operation, saying which operation it is. |
+| **Scope** | Permissions passed to `executeScript(scope, script)` to limit what that script may do. |
+| **`sudo`** | A script operation that makes the rest of the script act as another account, limited to what that account granted the caller. |
+| **`extsload`** | A function that returns the raw value of one storage slot. Rails and checkpoints are read this way. |
+| **Vectors** | JSON files in `vectors/`, generated from the contract, that the client libraries test against. |
+| **PDP** | Proof of Data Possession, the proofs a storage provider submits to show it still holds the data. |
+| **Storage provider** (SP) | The party that stores data and is paid for it. |
