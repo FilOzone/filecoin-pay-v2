@@ -4,7 +4,7 @@ pragma solidity ^0.8.37;
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
-import {CREATE_RAIL} from "../src/lib/Permissions.sol";
+import {CREATE_RAIL, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary} from "../src/lib/RailId.sol";
 import {UserLibrary} from "../src/lib/User.sol";
@@ -52,7 +52,7 @@ contract CallbackReentryTest is FilecoinPayTest {
     /// @dev alice pays bob on a callback rail and a plain rail, and carol holds funds the contract must keep
     function fund(uint256 deposit, uint88 callbackRate, uint88 plainRate) internal {
         vm.prank(alice);
-        payments.authorize(address(this), CREATE_RAIL);
+        payments.authorize(address(this), CREATE_RAIL | TERMINATE_RAIL);
         createdAt = vm.getBlockNumber();
         callbackRail = payments.createRail(alice, bob, CALLBACK, NATIVE_TOKEN);
         plainRail = payments.createRail(alice, bob, PLAIN, NATIVE_TOKEN);
