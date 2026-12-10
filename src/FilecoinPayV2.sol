@@ -70,7 +70,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         _;
     }
 
-    function current(Checkpoint memory latest) internal view returns (uint256 balance) {
+    function current(Checkpoint storage latest) internal view returns (uint256 balance) {
         unchecked {
             balance = uint256(latest.balance);
             uint256 drainRate = uint256(latest.drainRate);
@@ -85,7 +85,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
-    function canSettleTo(Checkpoint memory latest) internal view returns (uint256 when) {
+    function canSettleTo(Checkpoint storage latest) internal view returns (uint256 when) {
         unchecked {
             uint256 drainRate = uint256(latest.drainRate);
             if (drainRate == 0) {
@@ -101,9 +101,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
 
     /// @inheritdoc IERC6909
     function balanceOf(address owner, uint256 token) public view returns (uint256) {
-        Account storage account = users[owner].accounts[token];
-        Checkpoint memory balance = account.latest;
-        return current(balance);
+        return current(users[owner].accounts[token].latest);
     }
 
     /// @inheritdoc IERC6909
@@ -596,12 +594,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
 
     /// @dev the checkpoint keeps its epoch, so the rails it owes still drain from where they left off
     function _debit(Account storage account, uint256 amount) internal {
-        Checkpoint memory balance = account.latest;
-        require(current(balance) >= amount, InsufficientBalance());
+        require(current(account.latest) >= amount, InsufficientBalance());
         unchecked {
-            balance.balance -= uint128(amount);
+            account.latest.balance -= uint128(amount);
         }
-        account.latest = balance;
     }
 
     function _move(Account storage debit, address recipient, address owner, uint256 token, uint256 amount)
