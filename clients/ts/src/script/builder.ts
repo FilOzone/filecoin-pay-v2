@@ -75,8 +75,8 @@ export interface ScriptBuilder {
    * Creates a rail operated by the current account and selects it for the rail ops that follow.
    *
    * The selected token is part of the rail's identity, along with the operator and the operands.
-   * The payer must have granted the current account `CREATE_RAIL`, and in a script this needs the
-   * `MODIFY_RAILS` permission.
+   * The payer must have granted the current account `CREATE_RAIL`.
+   * Requires `MODIFY_RAILS` scope.
    *
    * @param from - The payer.
    * @param recipient - The payee.
@@ -152,7 +152,7 @@ export interface ScriptBuilder {
    * lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the
    * payer, the whole lockup is paid to the recipient. On a rail with `FLAG_CALLBACK`, the lockup
    * includes settled amounts the operator has not disbursed, which return to the payer with the rest.
-   * In a script this needs the `MODIFY_RAILS` permission.
+   * In a script this needs the `MODIFY_RAILS` scope.
    */
   terminateRail(): ScriptBuilder
   /**
