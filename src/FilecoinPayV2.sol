@@ -349,6 +349,8 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         if (settledUpTo < scratch.modifiedEpoch) {
             settledUpTo = uint256(scratch.modifiedEpoch);
         }
+        // a rail the callback replaced starts at this block, which the payer may not reach
+        require(settledUpTo <= canSettleTo(scratch), Behind());
         unchecked {
             scratch.balance += state.available - paid - uint128(scratch.drainRate)
             * uint128(settledUpTo - scratch.modifiedEpoch);
@@ -378,8 +380,9 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         returns (Stream storage stream)
     {
         stream = operator.deriveRail(from, recipient, token, nonce);
-        // _settleRail requires the rail exists
+        // _settleStream requires the rail exists, but its callback may terminate it
         require(_settleStream(stream, operator, from, recipient, nonce, token) == block.number, Behind());
+        require(stream.exists(), RailNotCreated());
     }
 
     event RailRateSet(RailId indexed railId, uint88 rate);
