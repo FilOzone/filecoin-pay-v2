@@ -212,42 +212,53 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         internal
         returns (uint256 settledUpTo)
     {
-        return _settleStream(
-            operator.deriveRail(from, recipient, token, nonce), operator, from, recipient, nonce, token
+        (settledUpTo,,,) = _settleStream(
+            operator.deriveRail(from, recipient, token, nonce),
+            users[from].accounts[token],
+            operator,
+            from,
+            recipient,
+            nonce,
+            token
         );
     }
 
     event RailSettled(RailId indexed railId, uint256 settledUpTo, uint256 amount);
 
-    /// @dev for callers that already hold the rail, so the derivation is not paid twice
+    /// @dev for callers that already hold the rail, so the derivation is not paid twice. The rate,
+    /// epoch and available returned are what the slot holds on return, re-read past a callback's
+    /// script, so a caller settling for something else writes them back without reading it again
     /// @return settledUpTo this settle's reach, possibly stale due to the callback
     function _settleStream(
         Stream storage stream,
+        Account storage account,
         address operator,
         address from,
         address recipient,
         uint64 nonce,
         uint256 token
-    ) internal returns (uint256 settledUpTo) {
-        StreamState memory loadedStream = stream.state;
-        require(loadedStream.exists(), RailNotCreated());
+    ) internal returns (uint256 settledUpTo, uint88 rate, uint40 epoch, uint128 available) {
+        rate = stream.state.incomingRate;
+        epoch = stream.state.settledUpTo;
+        available = stream.state.available;
+        require(epoch != 0, RailNotCreated());
 
         unchecked {
-            settledUpTo = canSettleTo(users[from].accounts[token].latest);
-            uint256 prevSettledEpoch = uint256(loadedStream.settledUpTo);
+            settledUpTo = canSettleTo(account.latest);
+            uint256 prevSettledEpoch = uint256(epoch);
             uint256 blocks = settledUpTo - prevSettledEpoch;
             if (blocks == 0) {
-                return settledUpTo;
+                return (settledUpTo, rate, epoch, available);
             }
 
-            loadedStream.settledUpTo = uint40(settledUpTo);
+            epoch = uint40(settledUpTo);
 
-            uint256 amount = blocks * loadedStream.incomingRate;
+            uint256 amount = blocks * uint256(rate);
             emit RailSettled(stream.getRailId(), settledUpTo, amount);
             if (nonce & FLAG_CALLBACK != 0) {
-                uint256 prevBalance = uint256(loadedStream.available);
-                loadedStream.available = uint128(prevBalance + amount);
-                stream.state = loadedStream;
+                uint256 prevBalance = uint256(available);
+                available = uint128(prevBalance + amount);
+                stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
                 bytes memory script = IRailV2(operator)
                     .settleRail(stream.getRailId(), prevSettledEpoch, settledUpTo, prevBalance, amount);
                 (uint256 curr, uint256 end) = script.memoryIter();
@@ -263,8 +274,12 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     curr,
                     end
                 );
+                // the script settled, terminated or re-created the rail under us
+                rate = stream.state.incomingRate;
+                epoch = stream.state.settledUpTo;
+                available = stream.state.available;
             } else {
-                stream.state = loadedStream;
+                stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
                 if (amount > 0) {
                     _creditWithFee(stream, recipient, operator, from, token, amount);
                 }
@@ -329,34 +344,34 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         address terminator
     ) internal {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
+        Account storage account = users[from].accounts[token];
 
-        _settleStream(stream, operator, from, recipient, nonce, token);
+        // not the epoch _settleStream returned: its script may have settled the rail again
+        (, uint88 incomingRate, uint40 epoch, uint128 locked) =
+            _settleStream(stream, account, operator, from, recipient, nonce, token);
         emit RailTerminated(stream.getRailId(), terminator);
 
-        StreamState memory state = stream.state;
-        // not the epoch _settleStream returned: its script may have settled the rail again
-        uint256 settledUpTo = uint256(state.settledUpTo);
-        Account storage account = users[from].accounts[token];
+        uint256 settledUpTo = uint256(epoch);
         Checkpoint memory scratch = account.latest;
         // settling stopped where the balance ran out, so the blocks after it are this rail's debt,
         // and the lockup answers for it before any of it goes back to the payer
-        uint256 owed = (block.number - settledUpTo) * uint256(state.incomingRate);
+        uint256 owed = (block.number - settledUpTo) * uint256(incomingRate);
         uint128 paid = uint128(owed);
-        if (owed >= state.available || terminator == from) {
-            paid = state.available;
+        if (owed >= locked || terminator == from) {
+            paid = locked;
         }
         // the script may have charged the payer past it; charging that span again underflows, and
         // the operator never settled this rail's share of it, so it goes back to the payer
         if (settledUpTo < scratch.modifiedEpoch) {
-            scratch.balance += uint128((uint256(scratch.modifiedEpoch) - settledUpTo) * uint256(state.incomingRate));
+            scratch.balance += uint128((uint256(scratch.modifiedEpoch) - settledUpTo) * uint256(incomingRate));
             settledUpTo = uint256(scratch.modifiedEpoch);
         }
         // a rail the callback replaced starts at this block, which the payer may not reach
         uint256 drain = (settledUpTo - uint256(scratch.modifiedEpoch)) * uint256(scratch.drainRate);
         require(drain <= uint256(scratch.balance), Behind());
         unchecked {
-            scratch.balance += state.available - paid - uint128(drain);
-            scratch.drainRate -= state.incomingRate;
+            scratch.balance += locked - paid - uint128(drain);
+            scratch.drainRate -= incomingRate;
             scratch.modifiedEpoch = uint40(settledUpTo);
         }
         account.latest = scratch;
@@ -372,26 +387,43 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         external
         validToken(token)
     {
-        Stream storage stream = _settleForRate(msg.sender, from, recipient, nonce, token);
-        _setRate(stream, users[from].accounts[token], stream.state.incomingRate, rate);
+        Account storage account = users[from].accounts[token];
+        (Stream storage stream, uint88 previousRate, uint40 epoch, uint128 available) =
+            _settleForRate(account, msg.sender, from, recipient, nonce, token);
+        _setRate(stream, account, previousRate, epoch, available, rate);
     }
 
     /// @dev settling first is what lets the new rate apply from this block on
-    function _settleForRate(address operator, address from, address recipient, uint64 nonce, uint256 token)
-        internal
-        returns (Stream storage stream)
-    {
+    function _settleForRate(
+        Account storage account,
+        address operator,
+        address from,
+        address recipient,
+        uint64 nonce,
+        uint256 token
+    ) internal returns (Stream storage stream, uint88 rate, uint40 epoch, uint128 available) {
         stream = operator.deriveRail(from, recipient, token, nonce);
+        uint256 settledUpTo;
+        (settledUpTo, rate, epoch, available) = _settleStream(stream, account, operator, from, recipient, nonce, token);
+        require(settledUpTo == block.number, Behind());
         // _settleStream requires the rail exists, but its callback may terminate it
-        require(_settleStream(stream, operator, from, recipient, nonce, token) == block.number, Behind());
-        require(stream.exists(), RailNotCreated());
+        require(epoch != 0, RailNotCreated());
     }
 
     event RailRateSet(RailId indexed railId, uint88 rate);
 
-    /// @param previousRate must be read after settling, which a callback script can change
-    function _setRate(Stream storage stream, Account storage account, uint88 previousRate, uint88 rate) internal {
-        stream.state.incomingRate = rate;
+    /// @dev epoch and available go back as the whole word, so they have to be what the slot holds:
+    /// a stale pair would undo whatever moved them
+    /// @param previousRate the rate settling left, which a callback script can change
+    function _setRate(
+        Stream storage stream,
+        Account storage account,
+        uint88 previousRate,
+        uint40 epoch,
+        uint128 available,
+        uint88 rate
+    ) internal {
+        stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
         emit RailRateSet(stream.getRailId(), rate);
 
         Checkpoint memory previous = account.latest;
@@ -742,15 +774,15 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     // Ops.INCREASERATE, Ops.DECREASERATE, Ops.SETRATE
                     uint88 rate;
                     (rate, curr) = curr.nextU88();
-                    Stream storage stream =
-                        _settleForRate(auth.authenticated, auth.from, auth.recipient, auth.nonce, auth.token);
-                    uint88 previousRate = stream.state.incomingRate;
+                    Account storage account = users[auth.from].accounts[auth.token];
+                    (Stream storage stream, uint88 previousRate, uint40 epoch, uint128 available) =
+                        _settleForRate(account, auth.authenticated, auth.from, auth.recipient, auth.nonce, auth.token);
                     if (method == Ops.INCREASERATE) {
                         rate = previousRate + rate;
                     } else if (method == Ops.DECREASERATE) {
                         rate = previousRate - rate;
                     }
-                    _setRate(stream, users[auth.from].accounts[auth.token], previousRate, rate);
+                    _setRate(stream, account, previousRate, epoch, available, rate);
                 } else if (method >= Ops.TERMINATERAIL) {
                     // Ops.TERMINATERAIL, Ops.TERMINATERAILBY
                     address operator = auth.authenticated;
