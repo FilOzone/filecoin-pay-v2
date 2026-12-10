@@ -339,9 +339,10 @@ contract CallbacksTest is FilecoinPayTest {
         assertEq(scratch.drainRate, 5, "only the other rail still drains");
         assertEq(payments.getRail(railId).settledUpTo, 0, "the rail is gone");
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the rails drained what the script gave");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 140, "this rail's share of the roll forward comes back");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 157, "the other rail's 100 and this lockup's 60");
         assertEq(payments.balanceOf(address(auction), NATIVE_TOKEN), 3, "fees");
+        assertEq(address(payments).balance, 300, "every attoFIL has an owner");
     }
 
     /// @dev the two paradigms the benchmark compares, both through executeScript and both
