@@ -357,7 +357,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         emit RailTerminated(stream.getRailId(), terminator);
 
         uint256 settledUpTo = uint256(epoch);
-        Checkpoint memory scratch = account.latest;
+        Checkpoint storage latest = account.latest;
+        uint128 balance = latest.balance;
+        uint88 drainRate = latest.drainRate;
+        uint256 modifiedEpoch = uint256(latest.modifiedEpoch);
         // settling stopped where the balance ran out, so the blocks after it are this rail's debt,
         // and the lockup answers for it before any of it goes back to the payer
         uint256 owed = (block.number - settledUpTo) * uint256(incomingRate);
@@ -367,19 +370,20 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
         // the script may have charged the payer past it; charging that span again underflows, and
         // the operator never settled this rail's share of it, so it goes back to the payer
-        if (settledUpTo < scratch.modifiedEpoch) {
-            scratch.balance += uint128((uint256(scratch.modifiedEpoch) - settledUpTo) * uint256(incomingRate));
-            settledUpTo = uint256(scratch.modifiedEpoch);
+        if (settledUpTo < modifiedEpoch) {
+            balance += uint128((modifiedEpoch - settledUpTo) * uint256(incomingRate));
+            settledUpTo = modifiedEpoch;
         }
         // a rail the callback replaced starts at this block, which the payer may not reach
-        uint256 drain = (settledUpTo - uint256(scratch.modifiedEpoch)) * uint256(scratch.drainRate);
-        require(drain <= uint256(scratch.balance), Behind());
+        uint256 drain = (settledUpTo - modifiedEpoch) * uint256(drainRate);
+        require(drain <= uint256(balance), Behind());
         unchecked {
-            scratch.balance += locked - paid - uint128(drain);
-            scratch.drainRate -= incomingRate;
-            scratch.modifiedEpoch = uint40(settledUpTo);
+            account.latest = Checkpoint({
+                balance: balance + locked - paid - uint128(drain),
+                drainRate: drainRate - incomingRate,
+                modifiedEpoch: uint40(settledUpTo)
+            });
         }
-        account.latest = scratch;
         delete stream.state;
         if (paid > 0) {
             _creditWithFee(stream, recipient, operator, from, token, paid);
