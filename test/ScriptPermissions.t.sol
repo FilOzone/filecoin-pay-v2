@@ -8,6 +8,7 @@ import {
     DEPOSIT,
     DEPOSIT_TO,
     MODIFY_RAILS,
+    NONE,
     Permissions,
     TERMINATE_RAIL,
     TRANSFER,
@@ -230,5 +231,13 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         _requiresModifyRails(_railScript().pay(100).build());
         assertEq(payments.balanceOf(BOB, tokenId), 200);
         assertEq(payments.balanceOf(CAROL, tokenId), 96);
+    }
+
+    /// @dev settling is permissionless: the op has no table entry to lose
+    function testSettleRail() public {
+        bytes memory script = _railScript().settleRail(BOB, CAROL, 0, ALICE).build();
+        vm.roll(vm.getBlockNumber() + 1);
+        _allows(NONE, script);
+        assertEq(payments.balanceOf(CAROL, tokenId), 10);
     }
 }
