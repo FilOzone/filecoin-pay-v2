@@ -26,8 +26,7 @@ export const Permissions = {
   AUTHORIZE: 1n << 3n,
   /**
    * Lets the operator open rails that draw from the account. It is read only
-   * as a rail opens, so revoking it leaves the operator's open rails alone. It
-   * is never read from a script's scope, so granting it delegates nothing.
+   * as a rail opens, so revoking it leaves the operator's open rails alone.
    */
   CREATE_RAIL: 1n << 4n,
   /**
