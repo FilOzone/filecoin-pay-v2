@@ -20,7 +20,7 @@ Permissions constant WITHDRAW = Permissions.wrap(WITHDRAW_U256);
 Permissions constant TRANSFER = Permissions.wrap(TRANSFER_U256);
 /// @dev delegating permissions onward, never more than the delegator holds
 Permissions constant AUTHORIZE = Permissions.wrap(AUTHORIZE_U256);
-/// @dev the payer's grant to an operator, read only as the rail opens
+/// @dev the payer's grant to an operator to open new rails
 Permissions constant CREATE_RAIL = Permissions.wrap(CREATE_RAIL_U256);
 /// @dev the payer's grant to end any rail it pays, forfeiting the lockup to that rail's payee
 Permissions constant TERMINATE_RAIL = Permissions.wrap(TERMINATE_RAIL_U256);
