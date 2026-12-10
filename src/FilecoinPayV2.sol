@@ -40,12 +40,12 @@ uint256 constant PERMISSION_BY_OP = (AUTHORIZE_U256 << (8 * Ops.AUTHORIZE)) | (W
     | (DEPOSIT_U256 << (8 * Ops.DEPOSIT)) | (WITHDRAW_TO_U256 << (8 * Ops.WITHDRAWTO))
     | (DEPOSIT_TO_U256 << (8 * Ops.DEPOSITTO)) | (TRANSFER_U256 << (8 * Ops.TRANSFER))
     | (TRANSFER_U256 << (8 * Ops.TRANSFERFROM)) | (TRANSFER_U256 << (8 * Ops.TRANSFERALL))
-    | (MODIFY_RAILS_U256 << (8 * Ops.INCREASERATE)) | (MODIFY_RAILS_U256 << (8 * Ops.DECREASERATE))
-    | (MODIFY_RAILS_U256 << (8 * Ops.SETRATE)) | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSEALL))
-    | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSE)) | (MODIFY_RAILS_U256 << (8 * Ops.PAY))
-    | (MODIFY_RAILS_U256 << (8 * Ops.LOCK)) | (MODIFY_RAILS_U256 << (8 * Ops.UNLOCK))
-    | (MODIFY_RAILS_U256 << (8 * Ops.SETAVAILABLE)) | (MODIFY_RAILS_U256 << (8 * Ops.TERMINATERAIL))
-    | (TERMINATE_RAIL_U256 << (8 * Ops.TERMINATERAILBY));
+    | (MODIFY_RAILS_U256 << (8 * Ops.CREATERAIL)) | (MODIFY_RAILS_U256 << (8 * Ops.INCREASERATE))
+    | (MODIFY_RAILS_U256 << (8 * Ops.DECREASERATE)) | (MODIFY_RAILS_U256 << (8 * Ops.SETRATE))
+    | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSEALL)) | (MODIFY_RAILS_U256 << (8 * Ops.DISBURSE))
+    | (MODIFY_RAILS_U256 << (8 * Ops.PAY)) | (MODIFY_RAILS_U256 << (8 * Ops.LOCK))
+    | (MODIFY_RAILS_U256 << (8 * Ops.UNLOCK)) | (MODIFY_RAILS_U256 << (8 * Ops.SETAVAILABLE))
+    | (MODIFY_RAILS_U256 << (8 * Ops.TERMINATERAIL)) | (TERMINATE_RAIL_U256 << (8 * Ops.TERMINATERAILBY));
 
 contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     using ScriptReading for bytes;
@@ -458,23 +458,16 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         validToken(token)
         returns (RailId railId)
     {
-        return _createRail(msg.sender, from, recipient, nonce, token, ALL);
+        return _createRail(msg.sender, from, recipient, nonce, token);
     }
 
-    /// @param scope narrows the authorization a script runs under
-    function _createRail(
-        address operator,
-        address from,
-        address recipient,
-        uint64 nonce,
-        uint256 token,
-        Permissions scope
-    ) internal returns (RailId railId) {
+    function _createRail(address operator, address from, address recipient, uint64 nonce, uint256 token)
+        internal
+        returns (RailId railId)
+    {
         Stream storage stream = operator.deriveRail(from, recipient, token, nonce);
         require(!stream.exists(), Exists());
-        require(
-            scope & users[from].authorizations[operator].permissions & CREATE_RAIL != NONE, Unauthorized(from, operator)
-        );
+        require(users[from].authorizations[operator].permissions & CREATE_RAIL != NONE, Unauthorized(from, operator));
 
         stream.init();
         railId = stream.getRailId();
@@ -695,7 +688,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                             auth.recipient = recipient;
                             auth.nonce = nonce;
                             if (method == Ops.CREATERAIL) {
-                                _createRail(auth.authenticated, who, recipient, nonce, auth.token, auth.permissions);
+                                _createRail(auth.authenticated, who, recipient, nonce, auth.token);
                             }
                         }
                     }

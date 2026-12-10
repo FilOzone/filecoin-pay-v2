@@ -94,6 +94,22 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         assertEq(Permissions.unwrap(payments.permissions(ALICE, CAROL)), Permissions.unwrap(AUTHORIZE));
     }
 
+    /// @dev the payer's grant lives in storage, so no scope stands in for it
+    function testCreateRail() public {
+        bytes memory script = _script().createRail(BOB, CAROL, 0).build();
+        vm.prank(ALICE);
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, BOB, ALICE));
+        payments.executeScript(script);
+
+        vm.prank(BOB);
+        payments.authorize(ALICE, CREATE_RAIL);
+        _rejects(~MODIFY_RAILS, script);
+        _allows(MODIFY_RAILS, script);
+        vm.prank(ALICE);
+        vm.expectRevert(FilecoinPayV2.Exists.selector);
+        payments.executeScript(script);
+    }
+
     function testTerminateRail() public {
         vm.prank(BOB);
         vm.expectEmit(address(payments));

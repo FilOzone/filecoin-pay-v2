@@ -6,7 +6,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
-import {ALL, CREATE_RAIL, MODIFY_RAILS, Permissions, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
+import {CREATE_RAIL, MODIFY_RAILS, Permissions, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
@@ -210,8 +210,9 @@ contract RailTest is FilecoinPayTest {
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
 
-        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, address(this)));
-        payments.executeScript(ALL & ~CREATE_RAIL, script);
+        // the payer's grant is in place, so only the scope the script runs under is left to fail
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, address(this), address(this)));
+        payments.executeScript(~MODIFY_RAILS, script);
 
         RailId expectedRailId = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
         expectRailCreated(alice, bob, address(this), expectedRailId, nonce);

@@ -26,7 +26,8 @@ export const Permissions = {
   AUTHORIZE: 1n << 3n,
   /**
    * Lets the operator open rails that draw from the account. It is read only
-   * as a rail opens, so revoking it leaves the operator's open rails alone.
+   * as a rail opens, so revoking it leaves the operator's open rails alone. It
+   * is never read from a script's scope, so granting it delegates nothing.
    */
   CREATE_RAIL: 1n << 4n,
   /**
@@ -36,8 +37,8 @@ export const Permissions = {
    */
   TERMINATE_RAIL: 1n << 5n,
   /**
-   * Lets the holder run the rails the account operates: the rate, lockup,
-   * disburse, pay and `terminateRail` ops.
+   * Lets the holder run the rails the account operates: `createRail`, the rate,
+   * lockup, disburse, pay and `terminateRail` ops.
    */
   MODIFY_RAILS: 1n << 6n,
   /** `DEPOSIT | TRANSFER` */

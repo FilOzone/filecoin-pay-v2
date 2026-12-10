@@ -75,6 +75,8 @@ export interface ScriptBuilder {
    * Creates a rail operated by the current account and selects it for the rail ops that follow.
    *
    * The selected token is part of the rail's identity, along with the operator and the operands.
+   * The payer must have granted the current account `CREATE_RAIL`, and in a script this needs the
+   * `MODIFY_RAILS` permission.
    *
    * @param from - The payer.
    * @param recipient - The payee.
