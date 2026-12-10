@@ -35,9 +35,7 @@ Methods must be called on the builder, not detached from it.
 Integers are `bigint` and are checked against the width of their Solidity type. Every error the package
 throws is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
 
-`decodeScript` throws on an unknown opcode and on a truncated op. The contract does neither: it reads a
-truncated op past the end of the script, and runs an unknown opcode as `terminateRail` without the
-`CREATE_RAIL` check that `terminateRail` needs in a script.
+`decodeScript` throws on an unknown opcode and on a truncated op.
 
 A rail whose nonce has `FLAG_CALLBACK` set settles through its operator, so the operator must be a
 contract implementing `IRailV2`. With any other operator the rail works only in the block it is created
