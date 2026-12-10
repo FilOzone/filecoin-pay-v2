@@ -435,18 +435,20 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
         emit RailRateSet(stream.getRailId(), rate);
 
-        Checkpoint memory previous = account.latest;
-        if (previous.modifiedEpoch != block.number) {
+        Checkpoint storage latest = account.latest;
+        uint256 balance = uint256(latest.balance);
+        uint88 drainRate = latest.drainRate;
+        uint256 modifiedEpoch = uint256(latest.modifiedEpoch);
+        if (modifiedEpoch != block.number) {
             unchecked {
                 // _settleForRate required settling to reach this block, bounding the drain by balance
-                previous.balance -= uint128(
-                    (block.number - uint256(previous.modifiedEpoch)) * uint256(previous.drainRate)
-                );
-                previous.modifiedEpoch = uint40(block.number);
+                balance -= (block.number - modifiedEpoch) * uint256(drainRate);
+                modifiedEpoch = block.number;
             }
         }
-        previous.drainRate = previous.drainRate - previousRate + rate;
-        account.latest = previous;
+        account.latest = Checkpoint({
+            balance: uint128(balance), drainRate: drainRate - previousRate + rate, modifiedEpoch: uint40(modifiedEpoch)
+        });
     }
 
     function disburse(address from, address recipient, uint64 nonce, uint256 token, uint128 amount)
