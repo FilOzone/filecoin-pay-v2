@@ -345,8 +345,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         if (owed >= state.available || terminator == from) {
             paid = state.available;
         }
-        // the script may have charged the payer past it; charging that span again underflows
+        // the script may have charged the payer past it; charging that span again underflows, and
+        // the operator never settled this rail's share of it, so it goes back to the payer
         if (settledUpTo < scratch.modifiedEpoch) {
+            scratch.balance += uint128((uint256(scratch.modifiedEpoch) - settledUpTo) * uint256(state.incomingRate));
             settledUpTo = uint256(scratch.modifiedEpoch);
         }
         // a rail the callback replaced starts at this block, which the payer may not reach

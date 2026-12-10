@@ -177,7 +177,7 @@ contract CallbackReentryTest is FilecoinPayTest {
         fund(deposit, callbackRate, plainRate);
         vm.roll(createdAt + blocks);
 
-        variant %= 4;
+        variant %= 5;
         if (variant == 0) {
             replaceInScript();
         } else if (variant == 1) {
@@ -192,8 +192,16 @@ contract CallbackReentryTest is FilecoinPayTest {
                 .createRail(alice, bob, CALLBACK)
                 .build();
             armed = true;
-        } else {
+        } else if (variant == 3) {
             mockScript = newScript().terminateRail().createRail(alice, bob, CALLBACK).setRate(1).build();
+            armed = true;
+        } else {
+            // funds the payer and moves its checkpoint past this rail through the other one
+            uint256 topUp = uint256(callbackRate + plainRate) * blocks;
+            vm.deal(address(this), topUp);
+            payments.deposit{value: topUp}();
+            mockScript =
+                newScript().transfer(alice, uint128(topUp)).setRail(alice, bob, PLAIN).setRate(plainRate).build();
             armed = true;
         }
         try payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN) {} catch {}
