@@ -352,10 +352,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             settledUpTo = uint256(scratch.modifiedEpoch);
         }
         // a rail the callback replaced starts at this block, which the payer may not reach
-        require(settledUpTo <= canSettleTo(scratch), Behind());
+        uint256 drain = (settledUpTo - uint256(scratch.modifiedEpoch)) * uint256(scratch.drainRate);
+        require(drain <= uint256(scratch.balance), Behind());
         unchecked {
-            scratch.balance += state.available - paid - uint128(scratch.drainRate)
-            * uint128(settledUpTo - scratch.modifiedEpoch);
+            scratch.balance += state.available - paid - uint128(drain);
             scratch.drainRate -= state.incomingRate;
             scratch.modifiedEpoch = uint40(settledUpTo);
         }
