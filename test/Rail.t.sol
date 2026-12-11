@@ -398,6 +398,23 @@ contract RailTest is FilecoinPayTest {
         payments.executeScript(script);
     }
 
+    function testTerminateRailNotCreated() public {
+        uint64 nonce = 0;
+
+        vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.prank(alice);
+        vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        // the caller must be an end of the rail before its existence is ever read
+        address carol = makeAddr("carol");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, carol));
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+    }
+
     function testLock() public {
         uint64 nonce = 0;
 

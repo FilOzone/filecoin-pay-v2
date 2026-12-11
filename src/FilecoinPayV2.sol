@@ -70,7 +70,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         _;
     }
 
-    function current(Checkpoint memory latest) internal view returns (uint256 balance) {
+    function current(Checkpoint storage latest) internal view returns (uint256 balance) {
         unchecked {
             balance = uint256(latest.balance);
             uint256 drainRate = uint256(latest.drainRate);
@@ -85,7 +85,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
-    function canSettleTo(Checkpoint memory latest) internal view returns (uint256 when) {
+    function canSettleTo(Checkpoint storage latest) internal view returns (uint256 when) {
         unchecked {
             uint256 drainRate = uint256(latest.drainRate);
             if (drainRate == 0) {
@@ -101,9 +101,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
 
     /// @inheritdoc IERC6909
     function balanceOf(address owner, uint256 token) public view returns (uint256) {
-        Account storage account = users[owner].accounts[token];
-        Checkpoint memory balance = account.latest;
-        return current(balance);
+        return current(users[owner].accounts[token].latest);
     }
 
     /// @inheritdoc IERC6909
@@ -353,12 +351,16 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         Account storage account = users[from].accounts[token];
 
         // not the epoch _settleStream returned: its script may have settled the rail again
-        (, uint88 incomingRate, uint40 epoch, uint128 locked) =
-            _settleStream(stream, account, operator, from, recipient, nonce, token);
+        (, uint88 incomingRate, uint40 epoch, uint128 locked) = _settleStream(
+            stream, account, operator, from, recipient, terminator == operator ? nonce : nonce & ~FLAG_CALLBACK, token
+        );
         emit RailTerminated(stream.getRailId(), terminator);
 
         uint256 settledUpTo = uint256(epoch);
-        Checkpoint memory scratch = account.latest;
+        Checkpoint storage latest = account.latest;
+        uint128 balance = latest.balance;
+        uint88 drainRate = latest.drainRate;
+        uint256 modifiedEpoch = uint256(latest.modifiedEpoch);
         // settling stopped where the balance ran out, so the blocks after it are this rail's debt,
         // and the lockup answers for it before any of it goes back to the payer
         uint256 owed = (block.number - settledUpTo) * uint256(incomingRate);
@@ -368,19 +370,20 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
         // the script may have charged the payer past it; charging that span again underflows, and
         // the operator never settled this rail's share of it, so it goes back to the payer
-        if (settledUpTo < scratch.modifiedEpoch) {
-            scratch.balance += uint128((uint256(scratch.modifiedEpoch) - settledUpTo) * uint256(incomingRate));
-            settledUpTo = uint256(scratch.modifiedEpoch);
+        if (settledUpTo < modifiedEpoch) {
+            balance += uint128((modifiedEpoch - settledUpTo) * uint256(incomingRate));
+            settledUpTo = modifiedEpoch;
         }
         // a rail the callback replaced starts at this block, which the payer may not reach
-        uint256 drain = (settledUpTo - uint256(scratch.modifiedEpoch)) * uint256(scratch.drainRate);
-        require(drain <= uint256(scratch.balance), Behind());
+        uint256 drain = (settledUpTo - modifiedEpoch) * uint256(drainRate);
+        require(drain <= uint256(balance), Behind());
         unchecked {
-            scratch.balance += locked - paid - uint128(drain);
-            scratch.drainRate -= incomingRate;
-            scratch.modifiedEpoch = uint40(settledUpTo);
+            account.latest = Checkpoint({
+                balance: balance + locked - paid - uint128(drain),
+                drainRate: drainRate - incomingRate,
+                modifiedEpoch: uint40(settledUpTo)
+            });
         }
-        account.latest = scratch;
         delete stream.state;
         if (paid > 0) {
             _creditWithFee(stream, recipient, operator, from, token, paid);
@@ -432,18 +435,20 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
         emit RailRateSet(stream.getRailId(), rate);
 
-        Checkpoint memory previous = account.latest;
-        if (previous.modifiedEpoch != block.number) {
+        Checkpoint storage latest = account.latest;
+        uint256 balance = uint256(latest.balance);
+        uint88 drainRate = latest.drainRate;
+        uint256 modifiedEpoch = uint256(latest.modifiedEpoch);
+        if (modifiedEpoch != block.number) {
             unchecked {
                 // _settleForRate required settling to reach this block, bounding the drain by balance
-                previous.balance -= uint128(
-                    (block.number - uint256(previous.modifiedEpoch)) * uint256(previous.drainRate)
-                );
-                previous.modifiedEpoch = uint40(block.number);
+                balance -= (block.number - modifiedEpoch) * uint256(drainRate);
+                modifiedEpoch = block.number;
             }
         }
-        previous.drainRate = previous.drainRate - previousRate + rate;
-        account.latest = previous;
+        account.latest = Checkpoint({
+            balance: uint128(balance), drainRate: drainRate - previousRate + rate, modifiedEpoch: uint40(modifiedEpoch)
+        });
     }
 
     function disburse(address from, address recipient, uint64 nonce, uint256 token, uint128 amount)
@@ -488,8 +493,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         uint64 nonce
     );
 
-    /// @param nonce high bit is FLAG_CALLBACK, settling through IRailV2 callbacks rather than to
-    /// recipient; the low 31 bits distinguish rails sharing the other arguments
+    /// @inheritdoc IFilecoinPayV2
     function createRail(address from, address recipient, uint64 nonce, uint256 token)
         external
         validToken(token)
@@ -596,12 +600,10 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
 
     /// @dev the checkpoint keeps its epoch, so the rails it owes still drain from where they left off
     function _debit(Account storage account, uint256 amount) internal {
-        Checkpoint memory balance = account.latest;
-        require(current(balance) >= amount, InsufficientBalance());
+        require(current(account.latest) >= amount, InsufficientBalance());
         unchecked {
-            balance.balance -= uint128(amount);
+            account.latest.balance -= uint128(amount);
         }
-        account.latest = balance;
     }
 
     function _move(Account storage debit, address recipient, address owner, uint256 token, uint256 amount)

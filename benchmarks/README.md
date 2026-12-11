@@ -7,7 +7,7 @@ This benchmark replays the operations the tests exercise as real transactions an
 [`run.py`](run.py) is node-agnostic: `gasUsed` is EVM gas against `anvil` and Filecoin gas against [`fvm-anvil`](https://github.com/Kubuxu/fvm-anvil).
 Both nodes derive their accounts from the standard development mnemonic, so one script produces both columns.
 Against `fvm-anvil` it also records `filecoin_getGasBreakdown` and the full `filecoin_getGasTrace`, aggregated by ref-FVM charge name.
-[`report.py`](report.py) renders the tables below from the two result files.
+[`report.py`](report.py) prints the comparison tables from the two result files.
 
 `gasUsed` is per transaction and includes message and calldata overhead, so these numbers compare to each other but not to the inner-call figure in `snapshots/executeScript.json`.
 
@@ -82,9 +82,9 @@ The `fvm-anvil` revision, network version, actor bundle, solc version, and optim
 `ballast.txt` is regenerated with `benchmarks/ballast.py`, taking about ten seconds, and only when the storage layout of `users` moves or the ballast parameters change.
 A stale file cannot quietly weaken the measurement: the runner rejects an owner list that no longer covers the buckets evenly, and the opening `depositTo` fails if the recorded slots no longer match the contract.
 
-## Regenerating the tables below
+## Regenerating the tables
 
-The tables also need the EVM column, from the same runner against `anvil`:
+The tables `report.py` prints also need the EVM column, from the same runner against `anvil`:
 
 ```bash
 target/release/fvm-anvil --port 18546      # own terminal, freshly started
@@ -102,60 +102,16 @@ Everything under `benchmarks/results/` is generated and is not checked in.
 
 ## Results
 
-Recorded against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.0) and `anvil` v1.9.0, from the contracts this tree builds.
-The sequences mirror `test/Auth.t.sol`, `test/ERC6909.t.sol`, and `test/Rail.t.sol`; every transaction succeeded and every trace total matched its receipt.
-A further run from a fresh node reproduced every number and every per-charge milligas aggregate exactly.
+[`.filecoin-gas-snapshot`](../.filecoin-gas-snapshot) carries the Filecoin gas of every step, one line each, and [`.github/workflows/gas.yml`](../.github/workflows/gas.yml) fails when it drifts.
 
-The six deployment and funding steps precede the prefill and the baseline snapshot, so they are measured linearly against an empty tree.
-Each ERC-6909 and rail operation below them is measured from the baseline, with 2048 accounts already present.
+`report.py` renders the EVM column, the EVM-to-Filecoin ratio, and the per-step charge shares from `benchmarks/results/filecoin-gas.json` and `benchmarks/results/evm-gas.json`, which the two runs above produce and which are not checked in.
+Regenerate those to read the comparison tables.
 
-| Step | EVM gas | Filecoin gas | Ratio |
-| --- | ---: | ---: | ---: |
-| `deploy FilecoinPayV2` | 1,237,172 | 36,155,668 | 29x |
-| `deploy MockERC20` | 388,263 | 17,585,216 | 45x |
-| `MockERC20.mint(alice)` | 67,798 | 4,698,928 | 69x |
-| `MockERC20.mint(bob)` | 50,686 | 4,880,027 | 96x |
-| `MockERC20.approve(alice)` | 46,136 | 5,188,761 | 112x |
-| `MockERC20.approve(bob)` | 46,136 | 5,450,681 | 118x |
-| `authorize(bob, ALL)` | 46,195 | 18,804,913 | 407x |
-| `executeScript/pushSudoDepositPopDeposit` | 120,216 | 45,402,251 | 378x |
-| `transfer` | 35,374 | 27,021,529 | 764x |
-| `approve` | 46,599 | 18,791,187 | 403x |
-| `transferFrom` | 60,263 | 35,949,095 | 597x |
-| `setOperator` | 45,860 | 18,744,734 | 409x |
-| `authorize(operator, CREATE_RAIL \| TERMINATE_RAIL)` | 45,835 | 18,684,283 | 408x |
-| `createRail` | 49,586 | 19,693,248 | 397x |
-| `deposit (native)` | 45,907 | 18,625,075 | 406x |
-| `modifyRate` | 39,501 | 28,302,323 | 716x |
-| `settleRail` | 55,448 | 27,958,257 | 504x |
-| `lock` | 33,478 | 27,065,505 | 808x |
-| `disburse` | 35,393 | 26,846,001 | 759x |
-| `unlock` | 32,972 | 26,855,469 | 814x |
-| `terminateRail` | 37,785 | 34,564,236 | 915x |
+The sequences mirror `test/Auth.t.sol`, `test/ERC6909.t.sol`, `test/Rail.t.sol`, and `test/Callbacks.t.sol`.
+The seven deployment and funding steps precede the prefill and the baseline snapshot, so they are measured linearly against an empty tree.
+Every other operation is measured from the baseline, with 2048 accounts already present.
 
-| Step | State tree (IPLD blocks and actor records) | EVM interpreter (wasm) | Syscalls and invocation | Chain message |
-| --- | ---: | ---: | ---: | ---: |
-| `deploy FilecoinPayV2` | 68.6% | 6.4% | 3.1% | 21.9% |
-| `deploy MockERC20` | 66.4% | 11.9% | 5.7% | 16.0% |
-| `MockERC20.mint(alice)` | 57.6% | 16.6% | 8.1% | 17.7% |
-| `MockERC20.mint(bob)` | 58.4% | 16.8% | 7.8% | 17.0% |
-| `MockERC20.approve(alice)` | 59.7% | 16.1% | 7.4% | 16.8% |
-| `MockERC20.approve(bob)` | 61.3% | 15.6% | 7.0% | 16.0% |
-| `authorize(bob, ALL)` | 81.0% | 11.8% | 2.7% | 4.4% |
-| `executeScript/pushSudoDepositPopDeposit` | 80.4% | 13.4% | 4.0% | 2.1% |
-| `transfer` | 82.7% | 11.5% | 2.4% | 3.4% |
-| `approve` | 80.4% | 11.9% | 2.8% | 4.9% |
-| `transferFrom` | 83.4% | 11.5% | 2.4% | 2.7% |
-| `setOperator` | 80.6% | 12.0% | 2.7% | 4.7% |
-| `authorize(operator, CREATE_RAIL \| TERMINATE_RAIL)` | 80.9% | 11.9% | 2.7% | 4.4% |
-| `createRail` | 78.2% | 13.9% | 3.0% | 4.9% |
-| `deposit (native)` | 81.2% | 12.0% | 2.8% | 4.0% |
-| `modifyRate` | 80.3% | 13.5% | 2.8% | 3.4% |
-| `settleRail` | 81.0% | 12.8% | 2.7% | 3.6% |
-| `lock` | 82.5% | 11.6% | 2.3% | 3.5% |
-| `disburse` | 82.8% | 11.2% | 2.4% | 3.6% |
-| `unlock` | 83.1% | 11.0% | 2.3% | 3.6% |
-| `terminateRail` | 83.0% | 11.9% | 2.4% | 2.8% |
+The findings below were taken against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.0) and `anvil` v1.9.0, before the callback rows were added, so the spans they quote cover that run's operations only.
 
 ## Findings
 
