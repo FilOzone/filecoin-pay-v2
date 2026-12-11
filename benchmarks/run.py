@@ -41,7 +41,8 @@ USDFC = "0x80B98d3aa09ffff255c3ba4A241111Ff1262F045"
 # src/lib/Permissions.sol, suffixed so no permission reads as one of the opcodes above
 ALL_PERMISSION = (1 << 256) - 1
 TRANSFER_PERMISSION = 1 << 2
-CREATE_RAIL_PERMISSION = 1 << 3
+CREATE_RAIL_PERMISSION = 1 << 4
+TERMINATE_RAIL_PERMISSION = 1 << 5
 
 # test/Auth.t.sol:testPushSudoDepositPopDeposit
 SUDO_DEPOSIT = 100
@@ -85,6 +86,12 @@ AUCTION_BUDGET = 10**6
 SCRIPT_RAIL_NONCE = 1
 # the operator-side terminate ends a rail of its own, so it opens one no other step holds
 TERMINATE_RAIL_NONCE = 2
+# src/lib/RailId.sol: settles through the operator's IRailV2 callback rather than to the recipient
+FLAG_CALLBACK = 1 << 63
+CALLBACK_RAIL_NONCE = FLAG_CALLBACK | 3
+# the two paradigms compared through executeScript: one rail each, since a terminate consumes it
+IMPLICIT_RAIL_NONCE = FLAG_CALLBACK | 4
+BATCHED_RAIL_NONCE = FLAG_CALLBACK | 5
 
 
 def command(args: list[str], *, cwd: Path | None = None) -> str:
@@ -322,10 +329,17 @@ class Runner:
             "deploy MockERC20", self.operator, creation_code=artifact_bytecode("MockERC20")
         )["contractAddress"]
         self.token_id = str(int(self.token, 16))
+        # a callback rail settles into IRailV2, so its operator cannot be one of the EOAs above
+        self.callback_operator = self.step(
+            "deploy MockRailOperator", self.operator,
+            creation_code=artifact_bytecode("MockRailOperator")
+            + self.cast("abi-encode", "constructor(address)", self.pay).removeprefix("0x"),
+        )["contractAddress"]
         # the constructor creates it and keeps the address private, so derive it from the nonce
         self.auction = self.cast("compute-address", self.pay, "--nonce", "1")
         self.result["configuration"]["filecoinPay"] = self.pay
         self.result["configuration"]["mockERC20"] = self.token
+        self.result["configuration"]["mockRailOperator"] = self.callback_operator
         self.result["configuration"]["auction"] = self.auction
 
     def erc20_setup(self) -> None:
@@ -551,9 +565,75 @@ class Runner:
             )
         ).hex()
 
+    def callback_rails_script(self) -> str:
+        """Open and rate both rails the paradigm comparison terminates, in one transaction."""
+        return "0x" + b"".join(
+            (
+                bytes([CREATERAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                IMPLICIT_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([SETRATE]),
+                RAIL_RATE.to_bytes(11, "big"),
+                bytes([CREATERAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                BATCHED_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([SETRATE]),
+                RAIL_RATE.to_bytes(11, "big"),
+            )
+        ).hex()
+
+    def terminate_callback_script(self) -> str:
+        """Today's paradigm: the terminate's own settle is what reaches the callback."""
+        return "0x" + b"".join(
+            (
+                bytes([SETRAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                IMPLICIT_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([TERMINATERAIL]),
+            )
+        ).hex()
+
+    def settle_terminate_callback_script(self) -> str:
+        """The paradigm without a mandatory callback: SETTLERAIL settles explicitly, so the
+        terminate's settle covers no blocks and returns before it reads FLAG_CALLBACK.
+
+        SETTLERAIL names its own rail and operator, so the rail is spelled out twice: that
+        redundancy is part of what the batched form costs.
+        """
+        return "0x" + b"".join(
+            (
+                bytes([SETRAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                BATCHED_RAIL_NONCE.to_bytes(8, "big"),
+                bytes([SETTLERAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                BATCHED_RAIL_NONCE.to_bytes(8, "big"),
+                bytes.fromhex(self.callback_operator[2:]),
+                bytes([TERMINATERAIL]),
+            )
+        ).hex()
+
+    def perform(self, signature: str, *arguments: str) -> dict[str, Any]:
+        """Forward a call through the mock operator, so FilecoinPayV2 sees it as the sender.
+
+        A callback rail's operator has to be a contract, so these rows carry one extra frame
+        and compare to each other rather than to the EOA rows above them.
+        """
+        return {
+            "to": self.callback_operator,
+            "signature": "perform(bytes)",
+            "arguments": [self.cast("calldata", signature, *arguments)],
+        }
+
     def sequences(self) -> dict[str, list[dict[str, Any]]]:
         """Ordered operations per scenario; each step's predecessors are its prerequisites."""
         rail = [self.alice, self.bob, str(RAIL_NONCE), str(NATIVE_TOKEN)]
+        callback_rail = [self.alice, self.bob, str(CALLBACK_RAIL_NONCE), str(NATIVE_TOKEN)]
         auction_bite = [self.token, str(AUCTION_BITE), str(AUCTION_OFFER)]
         return {
             "auction": [
@@ -618,9 +698,10 @@ class Runner:
                  "signature": "executeScript(bytes)", "arguments": [self.move_ops_script()]},
             ],
             "rails": [
-                {"name": "authorize(operator, CREATE_RAIL)", "sender": self.alice,
+                # TERMINATE_RAIL for the sudoed TERMINATERAILBY in terminate_ops_script
+                {"name": "authorize(operator, CREATE_RAIL | TERMINATE_RAIL)", "sender": self.alice,
                  "signature": "authorize(address,uint256)",
-                 "arguments": [self.operator, str(CREATE_RAIL_PERMISSION)]},
+                 "arguments": [self.operator, str(CREATE_RAIL_PERMISSION | TERMINATE_RAIL_PERMISSION)]},
                 {"name": "createRail", "sender": self.operator,
                  "signature": "createRail(address,address,uint64,uint256)", "arguments": rail},
                 {"name": "deposit (native)", "sender": self.alice,
@@ -666,9 +747,35 @@ class Runner:
                  "signature": "executeScript(bytes)", "arguments": [self.pay_script()]},
                 {"name": "executeScript/settleReset", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.settle_reset_script()]},
-                # last: it ends the rail the steps above operate on
+                # it ends the rail the steps above operate on
                 {"name": "executeScript/terminateOps", "sender": self.operator,
                  "signature": "executeScript(bytes)", "arguments": [self.terminate_ops_script()]},
+                # a rail of its own, on the only operator that can receive a settlement callback
+                {"name": "authorize(callback, CREATE_RAIL)", "sender": self.alice,
+                 "signature": "authorize(address,uint256)",
+                 "arguments": [self.callback_operator, str(CREATE_RAIL_PERMISSION)]},
+                {"name": "createRail (callback)", "sender": self.operator,
+                 **self.perform("createRail(address,address,uint64,uint256)", *callback_rail)},
+                # settling one block at rate zero: the cheapest call that reaches the callback
+                {"name": "modifyRate (callback)", "sender": self.operator,
+                 **self.perform(
+                     "modifyRate(address,address,uint64,uint256,uint88)", *callback_rail, str(RAIL_RATE)
+                 )},
+                # last: the operator terminates, so FLAG_CALLBACK survives and the settle calls back.
+                # The callback returns no script, which prices the callback rather than its ops
+                {"name": "terminateRail (callback)", "sender": self.operator,
+                 **self.perform(
+                     "terminateRail(address,address,address,uint64,uint256)",
+                     self.callback_operator, *callback_rail,
+                 )},
+                # the paradigm comparison: both settle once and both go through executeScript,
+                # so the rows differ only in whether the callback is implicit or batched
+                {"name": "executeScript/createCallbackRails", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.callback_rails_script())},
+                {"name": "executeScript/terminateCallback", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.terminate_callback_script())},
+                {"name": "executeScript/settleTerminateCallback", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.settle_terminate_callback_script())},
             ],
         }
 

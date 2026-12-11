@@ -6,7 +6,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
-import {ALL, CREATE_RAIL, Permissions} from "../src/lib/Permissions.sol";
+import {CREATE_RAIL, MODIFY_RAILS, Permissions, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
@@ -210,8 +210,9 @@ contract RailTest is FilecoinPayTest {
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
 
-        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, address(this)));
-        payments.executeScript(ALL & ~CREATE_RAIL, script);
+        // the payer's grant is in place, so only the scope the script runs under is left to fail
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, address(this), address(this)));
+        payments.executeScript(~MODIFY_RAILS, script);
 
         RailId expectedRailId = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
         expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
@@ -395,6 +396,23 @@ contract RailTest is FilecoinPayTest {
         bytes memory script = newScript().settleRail(alice, bob, nonce, address(this)).build();
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
         payments.executeScript(script);
+    }
+
+    function testTerminateRailNotCreated() public {
+        uint64 nonce = 0;
+
+        vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        vm.prank(alice);
+        vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+
+        // the caller must be an end of the rail before its existence is ever read
+        address carol = makeAddr("carol");
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, carol));
+        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
     }
 
     function testLock() public {
@@ -654,8 +672,8 @@ contract RailTest is FilecoinPayTest {
         uint64 nonce = 0;
 
         vm.prank(alice);
-        expectAuthorized(alice, address(this), CREATE_RAIL);
-        payments.authorize(address(this), CREATE_RAIL);
+        expectAuthorized(alice, address(this), CREATE_RAIL | TERMINATE_RAIL);
+        payments.authorize(address(this), CREATE_RAIL | TERMINATE_RAIL);
         RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
 
         vm.deal(alice, 300);
@@ -679,7 +697,79 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 294, "one block of debt took the whole lockup");
         assertFees(6);
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the operator forfeited the lockup as the payer");
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the delegate forfeited the lockup as the payer");
+    }
+
+    /// @dev https://github.com/FilOzone/filecoin-pay-v2/issues/28
+    function testCreateRailCannotEndAnotherOperatorsRail() public {
+        address appA = makeAddr("appA");
+        address appB = makeAddr("appB");
+        uint64 nonce = 1;
+
+        vm.deal(alice, 10);
+        vm.startPrank(alice);
+        payments.deposit{value: 10}();
+        payments.authorize(appA, CREATE_RAIL);
+        // every grant of alice's but the one that ends her rails
+        payments.authorize(appB, ~TERMINATE_RAIL);
+        vm.stopPrank();
+
+        vm.startPrank(appA);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 4);
+        vm.stopPrank();
+
+        bytes memory script = newScript().sudo(alice).setRail(alice, bob, nonce).terminateRailBy(appA).build();
+        vm.prank(appB);
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, appB));
+        payments.executeScript(script);
+
+        assertEq(payments.getRail(rail).available, 4, "appA's rail outlives appB's script");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
+
+        // alice keeps the exit she alone can delegate, forfeit and all
+        vm.prank(alice);
+        expectTerminated(rail, alice);
+        payments.terminateRail(appA, alice, bob, nonce, NATIVE_TOKEN);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 6);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 4);
+    }
+
+    /// @dev https://github.com/FilOzone/filecoin-pay-v2/issues/30
+    function testSudoCannotReachRailsWithoutModifyRails() public {
+        address carol = makeAddr("carol");
+        address mallory = makeAddr("mallory");
+        uint64 nonce = 1;
+
+        vm.deal(alice, 1000);
+        vm.startPrank(alice);
+        payments.deposit{value: 1000}();
+        payments.authorize(carol, CREATE_RAIL);
+        vm.stopPrank();
+        vm.prank(carol);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+
+        // every grant of carol's but the one that says anything about the rails she runs
+        vm.prank(carol);
+        payments.authorize(mallory, ~MODIFY_RAILS);
+
+        bytes memory script = newScript().sudo(carol).setRail(alice, bob, nonce).lock(950).disburseAll().build();
+        vm.prank(mallory);
+        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, carol, mallory));
+        payments.executeScript(script);
+
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 1000);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
+
+        vm.prank(carol);
+        payments.authorize(mallory, MODIFY_RAILS);
+        expectDisbursed(rail, carol, alice, bob, 19, 931);
+        vm.prank(mallory);
+        payments.executeScript(script);
+
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 50);
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 931);
+        assertFees(19);
     }
 
     function testTerminateForgivesDebtBeyondLockup() public {
@@ -733,7 +823,7 @@ contract RailTest is FilecoinPayTest {
         bytes memory script = newScript().setRail(alice, bob, nonce).terminateRail().build();
 
         vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, address(this), address(this)));
-        payments.executeScript(ALL & ~CREATE_RAIL, script);
+        payments.executeScript(~MODIFY_RAILS, script);
 
         expectSettled(rail, start + 2, 100);
         expectDisbursed(rail, address(this), alice, bob, 2, 98);

@@ -912,6 +912,11 @@ export const filecoinPayV2Abi = [
   },
   {
     "type": "error",
+    "name": "Truncated",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "Unauthorized",
     "inputs": [
       {
@@ -925,5 +930,10 @@ export const filecoinPayV2Abi = [
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "UnknownOp",
+    "inputs": []
   }
 ] as const
