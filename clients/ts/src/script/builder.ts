@@ -14,7 +14,7 @@ import { type Op, type OperandType, type OperandValue, operandSize, ops } from '
  * is not valid. Methods must be called on the builder: a detached one throws.
  *
  * A script starts with its sender as the current account, on native FIL, with
- * no rail selected.
+ * no rail selected. A rail's lockup is the `available` field of its state.
  */
 export interface ScriptBuilder {
   /**
