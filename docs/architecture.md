@@ -2,10 +2,8 @@
 
 > [!NOTE]
 > This is a working draft, kept up to date as the design moves.
-> It describes `main` at `3616278`, checked on Dec 10, 2026.
+> It describes `main` at `075dced`, checked on Dec 11, 2026.
 > Where it and the code disagree, the code is right: please check against `src/` and comment on the pull request.
-> Termination and permissions are described as in the open pull requests [#36](https://github.com/FilOzone/filecoin-pay-v2/issues/36), [#39](https://github.com/FilOzone/filecoin-pay-v2/issues/39) and [#40](https://github.com/FilOzone/filecoin-pay-v2/issues/40), which are expected to merge soon.
-> Everything else describes `main`.
 
 Terms are defined in the [glossary](glossary.md).
 
@@ -189,6 +187,7 @@ There are 27 operations:
 | Balances | `withdraw`, `deposit`, `withdrawTo`, `depositTo`, `transfer`, `transferFrom`, `transferAll` |
 
 An opcode that is not in the table reverts with `UnknownOp`.
+A script that ends in the middle of an operation reverts with `Truncated`.
 
 A script keeps a context: the account it acts as, the selected token and the selected rail.
 `sudo(account)` switches to another account, limited to what that account granted the caller.
@@ -272,25 +271,20 @@ Both test against the files in `vectors/`.
 
 ## In progress
 
-The first three are described above as if merged.
-
 | Pull request | Change |
 |---|---|
-| [#36](https://github.com/FilOzone/filecoin-pay-v2/issues/36) | a payer's termination skips the operator's callback |
-| [#39](https://github.com/FilOzone/filecoin-pay-v2/issues/39) | permission overhaul: `MODIFY_RAILS`, `TERMINATE_RAIL`, `UnknownOp`, regrouped bits |
-| [#40](https://github.com/FilOzone/filecoin-pay-v2/issues/40) | check the rail after the settle callback |
 | [#22](https://github.com/FilOzone/filecoin-pay-v2/issues/22) | TypeScript storage reads |
 
 ## Open questions
 
 | Question | Where |
 |---|---|
-| Truncated scripts read operands past their end instead of reverting | [#31](https://github.com/FilOzone/filecoin-pay-v2/issues/31) |
 | A batched read method, for operators that clean up many rails at once | [#35](https://github.com/FilOzone/filecoin-pay-v2/issues/35) |
 | Signed approvals, so a sponsor can fund and approve for a payer without the payer holding FIL | [#5](https://github.com/FilOzone/filecoin-pay-v2/issues/5) |
 | Funding a rail directly, and separating one app's funds from another's | [#7](https://github.com/FilOzone/filecoin-pay-v2/issues/7) |
 | Sponsored data sets | [#8](https://github.com/FilOzone/filecoin-pay-v2/issues/8) |
 | A deterministic deployment address | [#11](https://github.com/FilOzone/filecoin-pay-v2/issues/11) |
+| A holder of `AUTHORIZE` can replace a grant, and so remove bits it does not hold | discussed on [#39](https://github.com/FilOzone/filecoin-pay-v2/issues/39), not filed |
 | No spending caps: a grant of `CREATE_RAIL` is not limited to an amount | not filed |
 | Changing a rail's recipient needs a new rail, and the locked balance has to move with it | not filed |
 | If an operator stops answering, the recipient has no way to collect | not filed |
