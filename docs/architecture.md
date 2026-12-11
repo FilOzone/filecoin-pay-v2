@@ -10,8 +10,8 @@ Terms are defined in the [glossary](glossary.md).
 ## What it is
 
 Filecoin Pay is the payments contract of Filecoin Onchain Cloud.
-Clients deposit tokens and pay storage providers through rails: streams of payment managed by an app, the operator.
-The main operator is FWSS (`FilOzone/filecoin-services`).
+Payers deposit tokens and pay recipients through rails: streams of payment managed by an app, the operator.
+FWSS (`FilOzone/filecoin-services`) is one such operator, and an early adopter of v2.
 
 v2 is a new contract.
 It does not upgrade v1, and existing v1 rails are not migrated: they stay on v1 until they end, and new rails use v2.
@@ -70,7 +70,7 @@ A new payer or recipient means a new rail.
 `lock` moves funds from the payer's spendable balance into the rail's `available`; `unlock` moves them back.
 Streaming payments drain the payer's balance, not the lockup.
 Pay attaches no meaning to the amount: how much to lock and for how long is the operator's choice.
-FWSS locks 30 days of the rate.
+FWSS, for example, locks 30 days of the rate.
 
 ### Settlement
 
