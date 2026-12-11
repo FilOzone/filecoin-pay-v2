@@ -24,6 +24,9 @@ contract CallbacksTest is FilecoinPayTest {
     /// @dev a script that settles the rail again re-enters this callback: hand such a one over once
     bool internal oneShot;
     bool internal refuseSettle;
+    /// @dev a vm.expectEmit count of 1 is satisfied by the first match, so only counting the
+    /// entries holds a callback to exactly one run
+    uint256 internal settles;
 
     error SettleRefused();
 
@@ -35,6 +38,7 @@ contract CallbacksTest is FilecoinPayTest {
         uint256 addsBalance
     ) external returns (bytes memory script) {
         require(!refuseSettle, SettleRefused());
+        settles++;
         emit SettleRailParams(railId, prevSettledEpoch, settledUpTo, prevBalance, addsBalance);
         script = mockScript;
         if (oneShot) {
@@ -401,11 +405,11 @@ contract CallbacksTest is FilecoinPayTest {
         RailId railId = _callbackRail(nonce);
 
         vm.roll(vm.getBlockNumber() + 1);
-        // exactly one callback: the terminate's implicit settle
         vm.expectEmit(false, false, false, false, address(this), 1);
         emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
         payments.executeScript(newScript().setRail(alice, bob, nonce).terminateRail().build());
 
+        assertEq(settles, 1, "the terminate's implicit settle, and nothing after it");
         _assertTerminatedUndisbursed(railId);
     }
 
@@ -414,14 +418,15 @@ contract CallbacksTest is FilecoinPayTest {
         RailId railId = _callbackRail(nonce);
 
         vm.roll(vm.getBlockNumber() + 1);
-        // still exactly one: SETTLERAIL brings the rail current, so the terminate's settle
-        // returns at blocks == 0, before it ever reads FLAG_CALLBACK
         vm.expectEmit(false, false, false, false, address(this), 1);
         emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
         payments.executeScript(
             newScript().setRail(alice, bob, nonce).settleRail(alice, bob, nonce, address(this)).terminateRail().build()
         );
 
+        // SETTLERAIL brings the rail current, so the terminate's settle returns at blocks == 0,
+        // before it ever reads FLAG_CALLBACK
+        assertEq(settles, 1, "the explicit settle alone");
         _assertTerminatedUndisbursed(railId);
     }
 }
