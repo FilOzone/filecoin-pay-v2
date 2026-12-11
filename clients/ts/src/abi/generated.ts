@@ -912,6 +912,11 @@ export const filecoinPayV2Abi = [
   },
   {
     "type": "error",
+    "name": "Truncated",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "Unauthorized",
     "inputs": [
       {

@@ -16,7 +16,7 @@ import {
     WITHDRAW_TO
 } from "../src/lib/Permissions.sol";
 import {RailId} from "../src/lib/RailId.sol";
-import {ScriptBuilder, newScript} from "../src/lib/Script.sol";
+import {AUTHORIZE as AUTHORIZE_OP, ScriptBuilder, newScript} from "../src/lib/Script.sol";
 import {UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 
@@ -201,6 +201,11 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         vm.prank(ALICE);
         vm.expectRevert(FilecoinPayV2.UnknownOp.selector);
         payments.executeScript(script);
+    }
+
+    function testTruncated() public {
+        vm.expectRevert(FilecoinPayV2.Truncated.selector);
+        payments.executeScript(abi.encodePacked(uint8(AUTHORIZE_OP)));
     }
 
     function testSetRate() public {
