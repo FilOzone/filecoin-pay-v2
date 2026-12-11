@@ -34,15 +34,23 @@ forge test
 
 The TypeScript client has its own instructions in [`clients/ts/README.md`](clients/ts/README.md).
 
-## Contributing
+## Generated files
 
-CI checks more than the tests.
-After a change to the contract, the test vectors, the client's ABI and the gas snapshot have to be regenerated.
-[`AGENTS.md`](AGENTS.md) lists the commands and the conventions, for people and for coding agents.
+Three sets of files are generated from the contract, and CI fails when they are out of step with it.
+After changing the contract, regenerate them and commit the result:
+
+```bash
+make vectors   # vectors/, the test vectors the clients check against
+make abi       # the TypeScript client's copy of the ABI
+make gas       # .filecoin-gas-snapshot
+```
+
+`make gas` needs a local [`fvm-anvil`](https://github.com/Kubuxu/fvm-anvil) node; [`benchmarks/README.md`](benchmarks/README.md) explains how to build it.
 
 ## Documentation
 
-- The architecture overview and glossary are being drafted in [#41](https://github.com/FilOzone/filecoin-pay-v2/pull/41).
+- This page is the overview.
+  The detailed manual, covering the architecture, the open questions and a glossary, is being drafted in [#41](https://github.com/FilOzone/filecoin-pay-v2/pull/41).
 - Integration work is tracked in [#9](https://github.com/FilOzone/filecoin-pay-v2/issues/9).
 
 ## License
