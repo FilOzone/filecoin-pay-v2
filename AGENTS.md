@@ -1,103 +1,57 @@
-# AGENTS.md
+## Checks
 
-Instructions for coding agents and contributors working in this repository.
-
-## Project
-
-Filecoin Pay v2 is a payments contract for Filecoin, written in Solidity with Foundry.
-The repository also holds a TypeScript client in `clients/ts` and gas benchmarks in `benchmarks`.
-The contract is in development and not deployed.
-
-## Layout
-
-| Path | Contents |
-|---|---|
-| `src/FilecoinPayV2.sol` | the contract |
-| `src/lib/` | script opcodes and builder, permissions, storage layout |
-| `test/` | Foundry tests |
-| `script/*.s.sol` | generators for the files in `vectors/` |
-| `vectors/` | generated; the client tests read them |
-| `clients/ts/` | the TypeScript client, `@filoz/filecoin-pay-v2` |
-| `benchmarks/` | Filecoin gas benchmark; writes `.filecoin-gas-snapshot` |
-
-## Commands
-
-Contract, from the repository root, with Foundry v1.10.1:
+Run what CI runs before calling a change done.
 
 ```bash
-forge build
-forge test
-forge fmt --check
-forge lint --deny=notes
+forge build && forge test && forge fmt --check && forge lint --deny=notes
 ```
 
-Client, from `clients/ts`, with Node 22 or later and the pnpm version named in `package.json`:
+A change under `clients/ts` also runs, from that directory:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm lint
-pnpm typecheck
-pnpm build
-pnpm test
-pnpm check:package
+pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm check:package
 ```
 
-## After a change
+## Generated files
 
-CI fails when a generated file is out of step with its source.
-Regenerate and commit the result in the same pull request.
-
-| You changed | Run | It updates |
-|---|---|---|
-| anything in `src/` or `script/` | `make vectors` | `vectors/` |
-| the contract's ABI: a function, event or error | `make abi` | `clients/ts/src/abi/generated.ts` |
-| anything that changes gas, including the `test/` mocks the benchmark deploys | `make gas` | `.filecoin-gas-snapshot` |
-
-Then check what moved:
+`vectors/`, `clients/ts/src/abi/generated.ts` and `.filecoin-gas-snapshot` are generated from the contract, and CI diffs them.
+Never edit them by hand.
+Regenerate them in the commit that changes their source.
 
 ```bash
-git status --short vectors clients/ts/src/abi .filecoin-gas-snapshot
+make vectors
+make abi
+make gas
 ```
 
-Do not edit these generated files by hand.
-The vector scripts run as a dry run only and refuse to broadcast.
+`make` skips a target whose inputs did not change; `make -B gas` forces it.
+`make gas` needs `fvm-anvil` built at the revision `.github/workflows/gas.yml` pins, at `~/fvm-anvil` or wherever `FVM_ANVIL` points.
 
-### The gas snapshot
+## Operations and permissions
 
-`make gas` starts its own [`fvm-anvil`](https://github.com/Kubuxu/fvm-anvil) node, runs the benchmark against it, and stops it.
-The benchmark measures from genesis state, so a node that has already run it would inflate every number; starting a fresh one each time rules that out.
-It refuses to run when a node already answers on the port.
+A new or renumbered op in `src/lib/Script.sol`, or bit in `src/lib/Permissions.sol`, is not done until every copy follows:
 
-Build the node once, at the revision `.github/workflows/gas.yml` pins as `FVM_ANVIL_REV`.
-It needs a Rust toolchain.
+- `script/ScriptVectors.s.sol`: its name and a case
+- `clients/ts/src/script/`: the op table, the builder method, the description
+- `clients/ts/src/constants.ts`
+- `clients/ts/README.md`: the op table
 
-```bash
-git clone https://github.com/Kubuxu/fvm-anvil ~/fvm-anvil
-cd ~/fvm-anvil
-git checkout --detach <FVM_ANVIL_REV>
-cargo build --release -p fvm-anvil
+## Commits
+
+This project follows the Conventional Commits specification.
+All commit messages should be structured as follows:
+
+```
+<type>[optional scope]: <description>
+
+[optional body]
 ```
 
-`make gas` looks for the node at `~/fvm-anvil/target/release/fvm-anvil`.
-For another location or port, pass `FVM_ANVIL=<path>` or `GAS_PORT=<port>`.
-[`benchmarks/README.md`](benchmarks/README.md) has the details.
+## Markdown
 
-### New operations and permissions
+One sentence per line, so a diff shows the sentence that changed.
 
-Adding or renumbering a script operation or a permission bit also needs:
-
-- a name and a case for it in `script/ScriptVectors.s.sol`;
-- the operation table, builder method and description in `clients/ts/src/script/`;
-- the constants in `clients/ts/src/constants.ts`;
-- the table in `clients/ts/README.md`.
-
-## Conventions
-
-- Commit messages follow Conventional Commits, for example `fix(rails): validate token in terminateRail`.
-- Markdown has one sentence per line, which keeps diffs readable.
-- Explain a change in the pull request, not in the source.
-
-### Comments
+## Comments
 
 Self-documenting code. Comment only what the code cannot state — an invariant, a non-obvious
 reason, a layout that must not drift — and do it tersely. Prefer a named `error` to a sentence
