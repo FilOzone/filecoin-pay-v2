@@ -670,6 +670,8 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         );
     }
 
+    error Truncated();
+
     function _dispatch(Auth memory startingAuth, uint256 curr, uint256 end) internal returns (uint256) {
         Auth memory auth = _duplicate(startingAuth);
         while (curr < end) {
@@ -825,6 +827,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                 }
             }
         }
+        require(curr == end, Truncated());
         return curr;
     }
 }
