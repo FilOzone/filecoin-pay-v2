@@ -255,7 +255,13 @@ export const filecoinPayV2Abi = [
         "internalType": "bytes"
       }
     ],
-    "outputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32[]",
+        "internalType": "bytes32[]"
+      }
+    ],
     "stateMutability": "payable"
   },
   {
@@ -273,7 +279,13 @@ export const filecoinPayV2Abi = [
         "internalType": "bytes"
       }
     ],
-    "outputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32[]",
+        "internalType": "bytes32[]"
+      }
+    ],
     "stateMutability": "payable"
   },
   {

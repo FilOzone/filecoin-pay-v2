@@ -197,7 +197,7 @@ contract ScriptVectors is Script {
     }
 
     function _case(string memory name, bytes memory script) internal {
-        (uint256 curr, uint256 end,) = script.memoryIter();
+        (uint256 curr, uint256 end) = script.memoryIter();
         while (curr < end) {
             string memory op;
             (op, curr) = _op(curr, string.concat(name, ".", vm.toString(ops.length)));

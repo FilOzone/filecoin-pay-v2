@@ -2,19 +2,18 @@
 pragma solidity ^0.8.37;
 
 library ScriptReading {
-    function memoryIter(bytes memory script) internal pure returns (uint256 curr, uint256 end, uint256 head) {
+    function memoryIter(bytes memory script) internal pure returns (uint256 curr, uint256 end) {
         assembly ("memory-safe") {
             curr := add(32, script)
             end := add(mload(script), curr)
-            head := script
-            mstore(head, 0)
         }
     }
 
-    function calldataIter(bytes calldata script) internal pure returns (uint256 curr, uint256 end, uint256 head) {
+    /// @dev the two words below the copy hold the offset and length of what EXTSLOAD returns,
+    /// which it writes over the script bytes it has already read
+    function calldataIter(bytes calldata script) internal pure returns (uint256 curr, uint256 end) {
         assembly ("memory-safe") {
-            head := mload(0x40)
-            curr := add(32, head)
+            curr := add(64, mload(0x40))
             let size := script.length
             calldatacopy(curr, script.offset, size)
             end := add(size, curr)
