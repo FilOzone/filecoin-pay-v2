@@ -37,6 +37,7 @@ uint256 constant SETAVAILABLE = 24;
 // the operator terminates the rail its own identity derives; the payer names the operator instead
 uint256 constant TERMINATERAIL = 25;
 uint256 constant TERMINATERAILBY = 26;
+uint256 constant EXTSLOAD = 27;
 
 /// @dev Concatenate scripts without leaking memory, unlike concat(bytes, bytes)
 /// @dev Important: do not allocate memory when building scripts

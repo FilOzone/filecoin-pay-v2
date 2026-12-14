@@ -18,6 +18,11 @@ remappings = [
     'solady/=lib/solady/src/',
 ]
 
+ignored_error_codes = [
+    3860,
+    6321,
+]
+
 [lint]
 severity = ["high", "med", "low", "info", "gas", "code-size"]
 exclude_lints = [
@@ -36,4 +41,5 @@ exclude_lints = [
     "too-many-digits",
     "uninitialized-local",
     "unsafe-typecast",
+    "unused-return",
 ]

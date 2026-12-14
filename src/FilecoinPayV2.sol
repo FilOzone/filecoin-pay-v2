@@ -265,7 +265,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                 stream.state = StreamState({incomingRate: rate, settledUpTo: epoch, available: available});
                 bytes memory script = IRailV2(operator)
                     .settleRail(stream.getRailId(), prevSettledEpoch, settledUpTo, prevBalance, amount);
-                (uint256 curr, uint256 end) = script.memoryIter();
+                (uint256 curr, uint256 end, uint256 head) = script.memoryIter();
                 _dispatch(
                     Auth({
                         authenticated: operator,
@@ -276,7 +276,8 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                         token: token
                     }),
                     curr,
-                    end
+                    end,
+                    head // TODO consider passing top level head down instead of allocating dummy
                 );
                 // the script settled, terminated or re-created the rail under us
                 rate = stream.state.incomingRate;
@@ -637,25 +638,42 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
      * Batch functions
      */
 
-    function executeScript(bytes calldata script) external payable {
+    function scriptReturn(uint256 head) internal pure returns (bytes32[] memory) {
+        assembly ("memory-safe" /* lol */) {
+            let ptr := 64
+            mstore(0, 32)
+            let node := mload(head)
+            for {} node {} {
+                mstore(ptr, mload(add(node, 32)))
+                node := mload(node)
+                ptr := add(ptr, 32)
+            }
+            mstore(32, shr(5, sub(ptr, 64)))
+            return(0, ptr)
+        }
+    }
+
+    function executeScript(bytes calldata script) external payable returns (bytes32[] memory) {
         if (msg.value > 0) {
             deposit();
         }
-        (uint256 curr, uint256 end) = script.calldataIter();
+        (uint256 curr, uint256 end, uint256 head) = script.calldataIter();
         _dispatch(
             Auth({
                 authenticated: msg.sender, permissions: ALL, from: address(0), recipient: address(0), nonce: 0, token: 0
             }),
             curr,
-            end
+            end,
+            head
         );
+        scriptReturn(head);
     }
 
-    function executeScript(Permissions scope, bytes calldata script) external payable {
+    function executeScript(Permissions scope, bytes calldata script) external payable returns (bytes32[] memory) {
         if (msg.value > 0) {
             deposit();
         }
-        (uint256 curr, uint256 end) = script.calldataIter();
+        (uint256 curr, uint256 end, uint256 head) = script.calldataIter();
         _dispatch(
             Auth({
                 authenticated: msg.sender,
@@ -666,13 +684,15 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                 token: 0
             }),
             curr,
-            end
+            end,
+            head
         );
+        scriptReturn(head);
     }
 
     error Truncated();
 
-    function _dispatch(Auth memory startingAuth, uint256 curr, uint256 end) internal returns (uint256) {
+    function _dispatch(Auth memory startingAuth, uint256 curr, uint256 end, uint256 tailPtr) internal returns (uint256 newCurr, uint256 newStack) {
         Auth memory auth = _duplicate(startingAuth);
         while (curr < end) {
             uint256 method;
@@ -687,9 +707,9 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             if (method < Ops.WITHDRAW) {
                 if (method < Ops.SUDO) {
                     if (method == Ops.POP) {
-                        return curr;
+                        return (curr, tailPtr);
                     } else if (method == Ops.PUSH) {
-                        curr = _dispatch(auth, curr, end);
+                        (curr, tailPtr) = _dispatch(auth, curr, end, tailPtr);
                     } else {
                         // Ops.RESET
                         _copy(auth, startingAuth);
@@ -788,17 +808,29 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
                     }
                     _setRate(stream, account, previousRate, epoch, available, rate);
                 } else if (method >= Ops.TERMINATERAIL) {
-                    // Ops.TERMINATERAIL, Ops.TERMINATERAILBY, and the only branch a byte above the
-                    // ops reaches, which the table would let through with no permission at all
-                    require(method <= Ops.TERMINATERAILBY, UnknownOp());
-                    address operator = auth.authenticated;
-                    address from = auth.from;
-                    if (method == Ops.TERMINATERAILBY) {
-                        // the payer is who the script authenticated as, and names the operator
-                        from = operator;
-                        (operator, curr) = curr.nextAddress();
+                    if (method >= Ops.EXTSLOAD) {
+                        require(method == Ops.EXTSLOAD, UnknownOp());
+                        // Ops.EXTSLOAD
+                        bytes32 slot;
+                        (slot, curr) = curr.nextBytes32();
+                        assembly {
+                            let node := mload(0x40)
+                            mstore(add(32, node), sload(slot))
+                            mstore(0x40, add(64, node))
+                            mstore(tailPtr, node)
+                            tailPtr := node
+                        }
+                    } else {
+                        // Ops.TERMINATERAIL, Ops.TERMINATERAILBY
+                        address operator = auth.authenticated;
+                        address from = auth.from;
+                        if (method == Ops.TERMINATERAILBY) {
+                            // the payer is who the script authenticated as, and names the operator
+                            from = operator;
+                            (operator, curr) = curr.nextAddress();
+                        }
+                        _terminateRail(operator, from, auth.recipient, auth.nonce, auth.token, auth.authenticated);
                     }
-                    _terminateRail(operator, from, auth.recipient, auth.nonce, auth.token, auth.authenticated);
                 } else {
                     // Ops.DISBURSEALL, Ops.DISBURSE, Ops.PAY, Ops.LOCK, Ops.UNLOCK, Ops.SETAVAILABLE
                     Stream storage stream = _existingRail(auth);
@@ -828,6 +860,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             }
         }
         require(curr == end, Truncated());
-        return curr;
+        return (curr, tailPtr);
     }
 }

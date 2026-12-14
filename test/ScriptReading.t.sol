@@ -38,12 +38,12 @@ contract ScriptReadingTest is Test {
 
     function testMemoryIter() public pure {
         bytes memory data = DATA;
-        (uint256 curr, uint256 end) = data.memoryIter();
+        (uint256 curr, uint256 end,) = data.memoryIter();
         _testIter(curr, end);
     }
 
     function _calldataHarness(bytes calldata data) external pure {
-        (uint256 curr, uint256 end) = data.calldataIter();
+        (uint256 curr, uint256 end,) = data.calldataIter();
         _testIter(curr, end);
     }
 

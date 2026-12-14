@@ -2,16 +2,19 @@
 pragma solidity ^0.8.37;
 
 library ScriptReading {
-    function memoryIter(bytes memory script) internal pure returns (uint256 curr, uint256 end) {
+    function memoryIter(bytes memory script) internal pure returns (uint256 curr, uint256 end, uint256 head) {
         assembly ("memory-safe") {
             curr := add(32, script)
             end := add(mload(script), curr)
+            head := script
+            mstore(head, 0)
         }
     }
 
-    function calldataIter(bytes calldata script) internal pure returns (uint256 curr, uint256 end) {
+    function calldataIter(bytes calldata script) internal pure returns (uint256 curr, uint256 end, uint256 head) {
         assembly ("memory-safe") {
-            curr := mload(0x40)
+            head := mload(0x40)
+            curr := add(32, head)
             let size := script.length
             calldatacopy(curr, script.offset, size)
             end := add(size, curr)
@@ -63,6 +66,13 @@ library ScriptReading {
         assembly ("memory-safe") {
             next := shr(128, mload(curr))
             newCurr := add(curr, 16)
+        }
+    }
+
+    function nextBytes32(uint256 curr) internal pure returns (bytes32 next, uint256 newCurr) {
+        assembly ("memory-safe") {
+            next := mload(curr)
+            newCurr := add(curr, 32)
         }
     }
 }

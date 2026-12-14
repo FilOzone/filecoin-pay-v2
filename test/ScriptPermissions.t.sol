@@ -197,7 +197,7 @@ contract ScriptPermissionsTest is FilecoinPayTest {
 
     /// @dev the byte above the ops lands in the terminate branch, which no table entry gates
     function testUnknownOp() public {
-        bytes memory script = abi.encodePacked(_railScript().build(), uint8(27));
+        bytes memory script = abi.encodePacked(_railScript().build(), uint8(28));
         vm.prank(ALICE);
         vm.expectRevert(FilecoinPayV2.UnknownOp.selector);
         payments.executeScript(script);
