@@ -20,7 +20,7 @@ remappings = [
 
 ignored_error_codes = [
     3860,
-    6321,
+    5574,
 ]
 
 [lint]
