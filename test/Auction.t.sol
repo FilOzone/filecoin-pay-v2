@@ -8,6 +8,7 @@ import {BURN_ADDRESS} from "fvm-solidity/FVMActors.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
+import {USDFC} from "./fixtures/USDFC.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
 import {Auction, DECAY_LOG_INTERVAL, LOG_BIAS, LOG_MAX, LOG_ONE, SCALE_HALF_LIFE} from "../src/Auction.sol";
@@ -126,7 +127,7 @@ contract AuctionTest is FilecoinPayTest {
 
     function fund(uint256 nativeAmount, uint256 tokenAmount) internal {
         if (tokenAmount > 0) {
-            usdfc.mint(alice, tokenAmount);
+            USDFC.mint(alice, tokenAmount);
             vm.prank(alice);
             usdfc.approve(address(payments), tokenAmount);
             vm.prank(alice);
