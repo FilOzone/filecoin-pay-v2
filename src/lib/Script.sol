@@ -355,4 +355,15 @@ library ScriptBuilderLibrary {
         }
         return scriptBuilder;
     }
+
+    /// @dev the one operand that fills a word, so the opcode cannot share the store
+    function extsload(ScriptBuilder scriptBuilder, bytes32 slot) internal pure returns (ScriptBuilder) {
+        assembly ("memory-safe") {
+            let buf := mload(0x40)
+            mstore8(buf, EXTSLOAD)
+            mstore(add(1, buf), slot)
+            mstore(0x40, add(33, buf))
+        }
+        return scriptBuilder;
+    }
 }

@@ -23,14 +23,15 @@ const A = '0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce'
 const B = '0xb0bB0bB0Bb0Bb0bB0Bb0bb0bb0bB0BB0Bb0BB0Bb'
 
 // The vector's ops as `decodeScript` must return them: integers as `bigint`, addresses exactly as
-// written (EIP-55). The op table says which operand is which.
+// written (EIP-55), a `bytes32` as the lowercase hex the vector carries. The op table says which
+// operand is which.
 function parse(vectorOps: VectorOp[]) {
   return vectorOps.map(({ op, args }) => {
     const operands = ops.find((entry) => entry.name === op)?.operands ?? []
     return {
       op,
       args: Object.fromEntries(
-        operands.map(([name, type]) => [name, type === 'address' ? args[name] : BigInt(args[name])])
+        operands.map(([name, type]) => [name, type.startsWith('uint') ? BigInt(args[name]) : args[name]])
       ),
     }
   })
@@ -38,7 +39,7 @@ function parse(vectorOps: VectorOp[]) {
 
 function call(builder: ScriptBuilder, { op, args }: VectorOp): ScriptBuilder {
   const operands = ops.find((entry) => entry.name === op)?.operands ?? []
-  const values = operands.map(([name, type]) => (type === 'address' ? args[name] : BigInt(args[name])))
+  const values = operands.map(([name, type]) => (type.startsWith('uint') ? BigInt(args[name]) : args[name]))
   return (builder[op] as (...values: unknown[]) => ScriptBuilder)(...values)
 }
 
@@ -62,7 +63,7 @@ describe('vectors', () => {
 
   it('cover every op in the table', () => {
     const inVectors = new Set(cases.flatMap((c) => c.ops.map((op) => op.op)))
-    expect(ops).toHaveLength(27)
+    expect(ops).toHaveLength(28)
     expect([...inVectors].sort()).toEqual(ops.map((op) => op.name).sort())
   })
 })
@@ -134,9 +135,9 @@ it('isFilecoinPayError does not match a plain Error', () => {
 
 describe('decodeScript', () => {
   it('rejects an unknown opcode with its offset', () => {
-    const error = thrown(() => decodeScript('0x00011b'))
+    const error = thrown(() => decodeScript('0x00011c'))
     expect(error).toBeInstanceOf(ScriptError)
-    expect(error.message).toContain('opcode 27')
+    expect(error.message).toContain('opcode 28')
     expect(error.message).toContain('offset 2')
   })
 

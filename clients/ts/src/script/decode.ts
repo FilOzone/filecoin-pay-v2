@@ -27,7 +27,8 @@ export type DecodedOp = {
  * fully read.
  *
  * @param script - The script bytes, as built by `createScript`.
- * @returns The ops in script order. Integers are `bigint`, addresses are checksummed.
+ * @returns The ops in script order. Integers are `bigint`, addresses are checksummed, a `bytes32` is
+ * lowercase hex.
  * @throws A {@link ScriptError} naming the byte offset of an unknown opcode or
  * of a truncated op, or if `script` is not a hex string of whole bytes.
  *
@@ -53,7 +54,7 @@ export function decodeScript(script: Hex): DecodedOp[] {
     if (!op) {
       throw new ScriptError(`Unknown opcode ${opcode} at byte offset ${start}`)
     }
-    const args: Record<string, Address | bigint> = {}
+    const args: Record<string, Address | Hex | bigint> = {}
     for (const [name, type] of op.operands) {
       const size = operandSize(type)
       if (offset + size > bytes.length) {
@@ -62,7 +63,7 @@ export function decodeScript(script: Hex): DecodedOp[] {
         )
       }
       const hex = bytesToHex(bytes.subarray(offset, offset + size))
-      args[name] = type === 'address' ? getAddress(hex) : hexToBigInt(hex)
+      args[name] = type === 'address' ? getAddress(hex) : type === 'bytes32' ? hex : hexToBigInt(hex)
       offset += size
     }
     decoded.push({ op: op.name, args } as DecodedOp)

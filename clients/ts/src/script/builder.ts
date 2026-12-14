@@ -1,4 +1,4 @@
-import { type Address, concat, type Hex, isAddress, numberToHex } from 'viem'
+import { type Address, size as byteSize, concat, type Hex, isAddress, isHex, numberToHex } from 'viem'
 import { ScriptError } from '../errors/script.ts'
 import { type Op, type OperandType, type OperandValue, operandSize, ops } from './ops.ts'
 
@@ -165,6 +165,15 @@ export interface ScriptBuilder {
    * @param operator - The rail's operator.
    */
   terminateRailBy(operator: Address): ScriptBuilder
+  /**
+   * Reads one storage word and appends it to the words `executeScript` returns, in op order.
+   *
+   * The words a settlement callback's script reads are dropped rather than returned to the caller.
+   * `@filoz/filecoin-pay-v2/storage` computes the slots and unpacks the words.
+   *
+   * @param slot - The storage slot, a 32-byte hex string.
+   */
+  extsload(slot: Hex): ScriptBuilder
   /** Returns the script bytes to pass to `executeScript`. An empty script is `0x`. */
   build(): Hex
 }
@@ -241,6 +250,12 @@ function encodeOperand(op: string, name: string, type: OperandType, value: unkno
   if (type === 'address') {
     if (typeof value !== 'string' || !isAddress(value)) {
       throw new ScriptError(`${op}: ${name} must be an address, got ${String(value)}`)
+    }
+    return value.toLowerCase() as Hex
+  }
+  if (type === 'bytes32') {
+    if (!isHex(value, { strict: true }) || byteSize(value) !== 32) {
+      throw new ScriptError(`${op}: ${name} must be 32 bytes of hex, got ${String(value)}`)
     }
     return value.toLowerCase() as Hex
   }

@@ -1,10 +1,17 @@
-import type { Address } from 'viem'
+import type { Address, Hex } from 'viem'
 
 /** Solidity type of an operand. It fixes the operand's width on the wire. */
-export type OperandType = 'address' | 'uint8' | 'uint64' | 'uint88' | 'uint128'
+export type OperandType = 'address' | 'bytes32' | 'uint8' | 'uint64' | 'uint88' | 'uint128'
 
-/** TypeScript value of an operand: `Address` for `address`, `bigint` for integers. */
-export type OperandValue<T extends OperandType = OperandType> = T extends 'address' ? Address : bigint
+/**
+ * TypeScript value of an operand: `Address` for `address`, `Hex` for `bytes32`,
+ * `bigint` for integers.
+ */
+export type OperandValue<T extends OperandType = OperandType> = T extends 'address'
+  ? Address
+  : T extends 'bytes32'
+    ? Hex
+    : bigint
 
 // TODO: move this table to the Solidity vectors (an `ops` section in vectors/script.json) and generate it from there
 /**
@@ -103,6 +110,7 @@ export const ops = [
   { name: 'setAvailable', opcode: 24, operands: [['amount', 'uint128']] },
   { name: 'terminateRail', opcode: 25, operands: [] },
   { name: 'terminateRailBy', opcode: 26, operands: [['operator', 'address']] },
+  { name: 'extsload', opcode: 27, operands: [['slot', 'bytes32']] },
 ] as const satisfies readonly {
   name: string
   opcode: number
@@ -117,5 +125,7 @@ export type OpName = Op['name']
 
 /** Returns the number of bytes an operand of `type` takes on the wire. */
 export function operandSize(type: OperandType): number {
-  return type === 'address' ? 20 : Number(type.slice(4)) / 8
+  if (type === 'address') return 20
+  if (type === 'bytes32') return 32
+  return Number(type.slice(4)) / 8
 }

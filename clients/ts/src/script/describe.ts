@@ -74,6 +74,7 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
     "Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.",
   terminateRailBy: ({ operator }) =>
     `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.`,
+  extsload: ({ slot }) => `Read the storage word at ${slot} and append it to the words executeScript returns.`,
 }
 
 /**
