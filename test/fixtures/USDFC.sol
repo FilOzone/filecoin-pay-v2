@@ -73,7 +73,13 @@ library USDFC {
     address internal constant STABILITY_POOL = 0x791Ad78bBc58324089D3E0A8689E7D045B9592b5;
     address internal constant BORROWER_OPERATIONS = 0x1dE3c2e21DD5AF7e5109D2502D0d570D57A1abb0;
 
+    /// Mainnet's ProxyAdmin. The value matters only in that it is not `address(0)`: the transparent
+    /// proxy routes its admin to the upgrade methods instead of the token, and an `eth_call` that
+    /// names no sender comes from `address(0)`.
+    address internal constant PROXY_ADMIN = 0xA3122C3eE71CbDc9E60B47F502b015c2D82F5fCc;
+
     bytes32 private constant IMPLEMENTATION_SLOT = 0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
+    bytes32 private constant ADMIN_SLOT = 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103;
 
     /// Etches both accounts and runs the real `initialize`, so the EIP-712 domain separator is
     /// cached against this chain id rather than mainnet's 314.
@@ -82,6 +88,7 @@ library USDFC {
         vm.etch(IMPLEMENTATION, vm.parseJsonBytes(json, ".implementation.code"));
         vm.etch(PROXY, vm.parseJsonBytes(json, ".proxy.code"));
         vm.store(PROXY, IMPLEMENTATION_SLOT, bytes32(uint256(uint160(IMPLEMENTATION))));
+        vm.store(PROXY, ADMIN_SLOT, bytes32(uint256(uint160(PROXY_ADMIN))));
 
         vm.label(PROXY, "USDFC");
         vm.label(IMPLEMENTATION, "USDFC_impl");
