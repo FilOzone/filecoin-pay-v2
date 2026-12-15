@@ -33,7 +33,7 @@ WITHDRAW, DEPOSIT, WITHDRAWTO, DEPOSITTO = 9, 10, 11, 12
 TRANSFER, TRANSFERFROM, TRANSFERALL = 13, 14, 15
 INCREASERATE, DECREASERATE, SETRATE = 16, 17, 18
 DISBURSEALL, DISBURSE, PAY, LOCK, UNLOCK, SETAVAILABLE = 19, 20, 21, 22, 23, 24
-TERMINATERAIL, TERMINATERAILBY = 25, 26
+TERMINATERAIL, TERMINATERAILBY, EXTSLOAD = 25, 26, 27
 NATIVE = "0x" + "00" * 20
 # canonical Filecoin mainnet tokens; the constructor only records them, so neither is deployed here
 WFIL = "0x60E1773636CF5E4A227d9AC24F20fEca034ee25A"
@@ -443,6 +443,18 @@ class Runner:
             )
         ).hex()
 
+    def extsload_script(self) -> str:
+        """Two reads of the account words the token steps above funded, so each op pays for a
+        populated slot. Nothing is written, so the row prices the op and the result it returns."""
+        return "0x" + b"".join(
+            (
+                bytes([EXTSLOAD]),
+                ballast.slot(int(self.alice, 16), int(self.token, 16)).to_bytes(32, "big"),
+                bytes([EXTSLOAD]),
+                ballast.slot(int(self.carol, 16), int(self.token, 16)).to_bytes(32, "big"),
+            )
+        ).hex()
+
     def lock_script(self) -> str:
         """SETRAIL reaches the rail the preceding script created, which LOCK then draws on."""
         return "0x" + b"".join(
@@ -696,6 +708,8 @@ class Runner:
                  "arguments": [self.token, self.carol, str(TOKEN_MOVE)]},
                 {"name": "executeScript/moveOps", "sender": self.bob,
                  "signature": "executeScript(bytes)", "arguments": [self.move_ops_script()]},
+                {"name": "executeScript/extsload", "sender": self.bob,
+                 "signature": "executeScript(bytes)", "arguments": [self.extsload_script()]},
             ],
             "rails": [
                 # TERMINATE_RAIL for the sudoed TERMINATERAILBY in terminate_ops_script

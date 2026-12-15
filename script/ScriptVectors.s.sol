@@ -35,6 +35,8 @@ contract ScriptVectors is Script {
     uint64 private constant NONCE = 0x0102030405060708;
     uint88 private constant MAX_RATE = type(uint88).max;
     uint88 private constant RATE = 0x0102030405060708090a0b;
+    bytes32 private constant MAX_SLOT = bytes32(type(uint256).max);
+    bytes32 private constant SLOT = 0x0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20;
 
     mapping(uint256 op => string) private names;
     string[] private cases;
@@ -68,6 +70,7 @@ contract ScriptVectors is Script {
         names[Ops.SETAVAILABLE] = "setAvailable";
         names[Ops.TERMINATERAIL] = "terminateRail";
         names[Ops.TERMINATERAILBY] = "terminateRailBy";
+        names[Ops.EXTSLOAD] = "extsload";
     }
 
     // the builder writes at the free memory pointer, so nothing may allocate between newScript()
@@ -132,6 +135,8 @@ contract ScriptVectors is Script {
         _case("terminateRail", script);
         script = newScript().terminateRailBy(BOB).build();
         _case("terminateRailBy", script);
+        script = newScript().extsload(SLOT).build();
+        _case("extsload", script);
 
         script = newScript()
             .sudo(address(0))
@@ -156,6 +161,7 @@ contract ScriptVectors is Script {
             .unlock(0)
             .setAvailable(0)
             .terminateRailBy(address(0))
+            .extsload(bytes32(0))
             .build();
         _case("zeroOperands", script);
 
@@ -192,6 +198,10 @@ contract ScriptVectors is Script {
 
         script = newScript().setToken(TOKEN).push().sudo(ALICE).transfer(BOB, 5).pop().reset().transferAll(BOB).build();
         _case("sudoTransfer", script);
+
+        // a word-wide operand abuts the next opcode, so a saturated slot would swallow it
+        script = newScript().extsload(MAX_SLOT).extsload(SLOT).transferAll(BOB).build();
+        _case("readTwoSlots", script);
 
         vm.writeJson(vm.serializeString("root", "cases", cases), PATH);
     }
@@ -267,6 +277,10 @@ contract ScriptVectors is Script {
         } else if (op == Ops.TERMINATERAILBY) {
             (who, curr) = curr.nextAddress();
             args = vm.serializeAddress(argsKey, "operator", who);
+        } else if (op == Ops.EXTSLOAD) {
+            bytes32 slot;
+            (slot, curr) = curr.nextBytes32();
+            args = _hex(argsKey, "slot", abi.encodePacked(slot));
         } else {
             (amount, curr) = curr.nextU128();
             args = _hex(argsKey, "amount", abi.encodePacked(amount));

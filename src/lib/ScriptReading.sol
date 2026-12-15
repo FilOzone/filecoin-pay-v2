@@ -9,9 +9,11 @@ library ScriptReading {
         }
     }
 
+    /// @dev the two words below the copy hold the offset and length of what EXTSLOAD returns,
+    /// which it writes over the script bytes it has already read
     function calldataIter(bytes calldata script) internal pure returns (uint256 curr, uint256 end) {
         assembly ("memory-safe") {
-            curr := mload(0x40)
+            curr := add(64, mload(0x40))
             let size := script.length
             calldatacopy(curr, script.offset, size)
             end := add(size, curr)
@@ -63,6 +65,13 @@ library ScriptReading {
         assembly ("memory-safe") {
             next := shr(128, mload(curr))
             newCurr := add(curr, 16)
+        }
+    }
+
+    function nextBytes32(uint256 curr) internal pure returns (bytes32 next, uint256 newCurr) {
+        assembly ("memory-safe") {
+            next := mload(curr)
+            newCurr := add(curr, 32)
         }
     }
 }

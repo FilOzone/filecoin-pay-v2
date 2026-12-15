@@ -37,6 +37,7 @@ uint256 constant SETAVAILABLE = 24;
 // the operator terminates the rail its own identity derives; the payer names the operator instead
 uint256 constant TERMINATERAIL = 25;
 uint256 constant TERMINATERAILBY = 26;
+uint256 constant EXTSLOAD = 27;
 
 /// @dev Concatenate scripts without leaking memory, unlike concat(bytes, bytes)
 /// @dev Important: do not allocate memory when building scripts
@@ -351,6 +352,17 @@ library ScriptBuilderLibrary {
             let buf := mload(0x40)
             mstore(buf, or(shl(248, TERMINATERAILBY), shl(88, operator)))
             mstore(0x40, add(21, buf))
+        }
+        return scriptBuilder;
+    }
+
+    /// @dev the one operand that fills a word, so the opcode cannot share the store
+    function extsload(ScriptBuilder scriptBuilder, bytes32 slot) internal pure returns (ScriptBuilder) {
+        assembly ("memory-safe") {
+            let buf := mload(0x40)
+            mstore8(buf, EXTSLOAD)
+            mstore(add(1, buf), slot)
+            mstore(0x40, add(33, buf))
         }
         return scriptBuilder;
     }

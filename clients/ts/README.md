@@ -114,9 +114,13 @@ below, big-endian and tightly packed.
 | 24 | `setAvailable` | amount: uint128 | 17 |
 | 25 | `terminateRail` | none | 1 |
 | 26 | `terminateRailBy` | operator: address | 21 |
+| 27 | `extsload` | slot: bytes32 | 33 |
 
 `authorize` takes the full `Permissions` value and encodes its low byte; higher bits are dropped, as in
 Solidity.
+
+`extsload` is the only op that returns anything: `executeScript` returns one word per `extsload`, in op
+order. A script an operator returns from its settlement callback has its words dropped instead.
 
 ## Reading state
 

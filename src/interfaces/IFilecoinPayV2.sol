@@ -32,7 +32,7 @@ interface IFilecoinPayV2 is IERC6909 {
     function unlock(address from, address recipient, uint64 nonce, uint256 token, uint256 amount) external;
     function terminateRail(address operator, address from, address recipient, uint64 nonce, uint256 token) external;
 
-    function executeScript(bytes calldata script) external payable;
+    function executeScript(bytes calldata script) external payable returns (bytes32[] memory);
     /// @param scope narrows the authorization a script runs under
-    function executeScript(Permissions scope, bytes calldata script) external payable;
+    function executeScript(Permissions scope, bytes calldata script) external payable returns (bytes32[] memory);
 }
