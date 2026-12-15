@@ -489,6 +489,15 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         require(stream.exists(), RailNotCreated());
     }
 
+    function _start(Permissions scope) private view returns (Auth memory auth) {
+        assembly ("memory-safe") {
+            auth := mload(0x40)
+            mstore(0x40, add(auth, 0xc0))
+            mstore(auth, caller())
+            mstore(add(auth, 0x20), scope)
+        }
+    }
+
     function _duplicate(Auth memory auth) internal pure returns (Auth memory next) {
         assembly ("memory-safe") {
             next := mload(0x40)
@@ -601,14 +610,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             deposit();
         }
         (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(
-            Auth({
-                authenticated: msg.sender, permissions: ALL, from: address(0), recipient: address(0), nonce: 0, token: 0
-            }),
-            curr,
-            end,
-            curr
-        );
+        (, uint256 out) = _dispatch(_start(ALL), curr, end, curr);
         scriptReturn(curr, out);
     }
 
@@ -617,19 +619,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             deposit();
         }
         (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(
-            Auth({
-                authenticated: msg.sender,
-                permissions: scope,
-                from: address(0),
-                recipient: address(0),
-                nonce: 0,
-                token: 0
-            }),
-            curr,
-            end,
-            curr
-        );
+        (, uint256 out) = _dispatch(_start(scope), curr, end, curr);
         scriptReturn(curr, out);
     }
 
