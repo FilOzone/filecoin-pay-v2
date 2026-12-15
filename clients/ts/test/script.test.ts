@@ -117,6 +117,30 @@ describe('createScript', () => {
   })
 
   it.each([
+    ['31 bytes', `0x${'11'.repeat(31)}`],
+    ['33 bytes', `0x${'11'.repeat(33)}`],
+    ['63 hex digits', `0x${'1'.repeat(63)}`],
+    ['65 hex digits', `0x${'1'.repeat(65)}`],
+    ['not hex', `0x${'g'.repeat(64)}`],
+    ['unprefixed', '11'.repeat(32)],
+    ['not a string', 1n],
+  ])('extsload rejects a slot that is %s', (_, value) => {
+    const error = thrown(() => createScript().extsload(value as Hex))
+    expect(error).toBeInstanceOf(ScriptError)
+    expect(error.message).toContain('extsload')
+    expect(error.message).toContain('slot')
+  })
+
+  it('extsload accepts a 32-byte slot in either case', () => {
+    const slot = `0x${'AB'.repeat(32)}` as Hex
+    expect(createScript().extsload(slot).build()).toBe(
+      createScript()
+        .extsload(slot.toLowerCase() as Hex)
+        .build()
+    )
+  })
+
+  it.each([
     ['too short', '0x1234'],
     ['bad checksum', A.replace('A11c', 'a11C')],
     ['not a string', 1n],

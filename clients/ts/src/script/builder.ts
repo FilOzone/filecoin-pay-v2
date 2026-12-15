@@ -1,4 +1,4 @@
-import { type Address, size as byteSize, concat, type Hex, isAddress, isHex, numberToHex } from 'viem'
+import { type Address, concat, type Hex, isAddress, isHex, numberToHex } from 'viem'
 import { ScriptError } from '../errors/script.ts'
 import { type Op, type OperandType, type OperandValue, operandSize, ops } from './ops.ts'
 
@@ -254,7 +254,7 @@ function encodeOperand(op: string, name: string, type: OperandType, value: unkno
     return value.toLowerCase() as Hex
   }
   if (type === 'bytes32') {
-    if (!isHex(value, { strict: true }) || byteSize(value) !== 32) {
+    if (!isHex(value, { strict: true }) || value.length !== 66) {
       throw new ScriptError(`${op}: ${name} must be 32 bytes of hex, got ${String(value)}`)
     }
     return value.toLowerCase() as Hex
