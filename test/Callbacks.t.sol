@@ -7,12 +7,15 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {OperatorLibrary} from "../src/lib/Operator.sol";
 import {CREATE_RAIL} from "../src/lib/Permissions.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary} from "../src/lib/RailId.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
 
 contract CallbacksTest is FilecoinPayTest {
+    using OperatorLibrary for FilecoinPayV2;
+    using RailIdLibrary for address;
     using RailIdLibrary for FilecoinPayV2;
     using UserLibrary for FilecoinPayV2;
 
@@ -97,7 +100,7 @@ contract CallbacksTest is FilecoinPayTest {
         payments.authorize(address(this), CREATE_RAIL);
 
         uint256 createdAt = vm.getBlockNumber();
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 1000);
         vm.prank(alice);
@@ -138,7 +141,7 @@ contract CallbacksTest is FilecoinPayTest {
         payments.authorize(address(this), CREATE_RAIL);
 
         uint256 createdAt = vm.getBlockNumber();
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 1000);
         vm.prank(alice);
@@ -181,14 +184,14 @@ contract CallbacksTest is FilecoinPayTest {
         payments.authorize(address(this), CREATE_RAIL);
 
         uint256 createdAt = vm.getBlockNumber();
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.roll(createdAt + 1);
         expectSettleRail(railId, createdAt, createdAt + 1, 0, 0);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
 
         expectRateSet(railId, 5);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 5);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 5);
 
         vm.roll(createdAt + 2);
         expectNoSettleRail();
@@ -236,12 +239,12 @@ contract CallbacksTest is FilecoinPayTest {
         payments.authorize(address(this), CREATE_RAIL);
 
         uint256 createdAt = vm.getBlockNumber();
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 100);
         vm.prank(alice);
         payments.deposit{value: 100}();
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 10);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 10);
 
         // the operator holds what the script hands the payer
         vm.deal(address(this), 100);
@@ -254,7 +257,7 @@ contract CallbacksTest is FilecoinPayTest {
         oneShot = true;
         mockScript = newScript().transfer(alice, 100).setRate(10).build();
         expectTerminated(railId, address(this));
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
         assertEq(scratch.modifiedEpoch, createdAt + 20, "the epoch the callback settled to");
@@ -272,16 +275,17 @@ contract CallbacksTest is FilecoinPayTest {
         vm.prank(alice);
         payments.authorize(operator, CREATE_RAIL);
         vm.prank(operator);
-        railId = payments.createRail(alice, bob, FLAG_CALLBACK, NATIVE_TOKEN);
+        payments.createRail(alice, bob, FLAG_CALLBACK, NATIVE);
+        railId = RailIdLibrary.getRailId(operator.deriveRail(alice, bob, NATIVE_TOKEN, FLAG_CALLBACK));
 
         vm.deal(alice, 1000);
         vm.prank(alice);
         payments.deposit{value: 1000}();
 
         vm.prank(operator);
-        payments.lock(alice, bob, FLAG_CALLBACK, NATIVE_TOKEN, 100);
+        payments.lock(alice, bob, FLAG_CALLBACK, NATIVE, 100);
         vm.prank(operator);
-        payments.modifyRate(alice, bob, FLAG_CALLBACK, NATIVE_TOKEN, 10);
+        payments.modifyRate(alice, bob, FLAG_CALLBACK, NATIVE, 10);
     }
 
     /// @dev 5 blocks on from the rail of _lockedCallbackRail, whose callback the operator cannot serve
@@ -293,7 +297,7 @@ contract CallbacksTest is FilecoinPayTest {
         expectTerminated(railId, alice);
         expectDisbursed(operator, railId, alice, bob, 2, 98);
         vm.prank(alice);
-        payments.terminateRail(operator, alice, bob, FLAG_CALLBACK, NATIVE_TOKEN);
+        payments.terminateRailBy(operator, bob, FLAG_CALLBACK, NATIVE);
 
         Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
         assertEq(scratch.modifiedEpoch, vm.getBlockNumber());
@@ -316,7 +320,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.expectRevert(SettleRefused.selector);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
         vm.expectRevert(SettleRefused.selector);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         _assertPayerTerminates(address(this), railId);
     }
@@ -335,7 +339,7 @@ contract CallbacksTest is FilecoinPayTest {
         // only the operator or the payer may terminate, and the operator's keeps the flag
         vm.expectRevert(bytes(""));
         vm.prank(operator);
-        payments.terminateRail(operator, alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         _assertPayerTerminates(operator, railId);
     }
@@ -349,14 +353,14 @@ contract CallbacksTest is FilecoinPayTest {
         payments.authorize(address(this), CREATE_RAIL);
 
         uint256 createdAt = vm.getBlockNumber();
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
-        RailId otherId = payments.createRail(alice, bob, other, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
+        RailId otherId = payments.createRail(alice, bob, other, NATIVE);
 
         vm.deal(alice, 100);
         vm.prank(alice);
         payments.deposit{value: 100}();
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 10);
-        payments.modifyRate(alice, bob, other, NATIVE_TOKEN, 5);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 10);
+        payments.modifyRate(alice, bob, other, NATIVE, 5);
 
         vm.deal(address(this), 200);
         payments.deposit{value: 200}();
@@ -367,7 +371,7 @@ contract CallbacksTest is FilecoinPayTest {
         expectDisbursed(address(this), otherId, alice, bob, 2, 98);
         expectTerminated(railId, address(this));
         expectDisbursed(address(this), railId, alice, bob, 1, 59);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         Checkpoint memory scratch = payments.latest(alice, NATIVE_TOKEN);
         assertEq(scratch.modifiedEpoch, createdAt + 20, "the epoch the other rail's rate stamped");
@@ -386,12 +390,12 @@ contract CallbacksTest is FilecoinPayTest {
     function _callbackRail(uint64 nonce) internal returns (RailId railId) {
         vm.prank(alice);
         payments.authorize(address(this), CREATE_RAIL);
-        railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        railId = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 1000);
         vm.prank(alice);
         payments.deposit{value: 1000}();
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 10);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 10);
     }
 
     function _assertTerminatedUndisbursed(RailId railId) internal view {

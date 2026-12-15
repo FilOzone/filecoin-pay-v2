@@ -8,8 +8,6 @@ import {BURN_ADDRESS} from "fvm-solidity/FVMActors.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
-import {MockERC20} from "./mocks/MockERC20.sol";
-
 import {Auction, DECAY_LOG_INTERVAL, LOG_BIAS, LOG_MAX, LOG_ONE, SCALE_HALF_LIFE} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {TRANSFER} from "../src/lib/Permissions.sol";
@@ -36,11 +34,6 @@ contract AuctionTest is FilecoinPayTest {
         auction.burn();
 
         assertEq(BURN_ADDRESS.balance, 7 ether);
-    }
-
-    function mockAndDepositTo(MockERC20 token, address from, address to, uint256 amount) internal {
-        token.mint(from, amount);
-        erc20DepositTo(IERC20(address(token)), from, to, amount);
     }
 
     function erc20DepositTo(IERC20 token, address from, address to, uint256 amount) internal {

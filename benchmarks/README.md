@@ -36,7 +36,7 @@ The runner instead snapshots the state after deployment, funding, and prefill, t
 `evm_revert` restores the state root, epoch, and nonces: `authorize(bob, ALL)` measures 18,804,913 both at the start of a run and after 21 other transactions have executed and been reverted.
 
 A measurement is independent of other operations, not of its own prerequisites.
-`terminateRail` must settle a rail that exists, so it is measured over the storage `createRail` and `modifyRate` wrote, and each step records what it replayed in `prerequisites`.
+`executeScript/terminateRailBy` must settle a rail that exists, so it is measured over the storage `executeScript/createRail` and `executeScript/modifyRate` wrote, and each step records what it replayed in `prerequisites`.
 
 `--cumulative` measures one linear run instead, and currently reproduces the isolated numbers exactly on every step.
 That is a property of the prefilled tree rather than a guarantee: a new slot changes only a leaf, and the interior nodes above it hold fixed-size links.
@@ -45,9 +45,13 @@ Isolation stays the default because it enforces that independence rather than re
 ## Updating the snapshot
 
 [`.filecoin-gas-snapshot`](../.filecoin-gas-snapshot) is the checked-in record, one sorted `sequence:operation (gas: n)` line per measurement in the shape of forge's `.gas-snapshot`.
+[`diff-snapshot.py`](diff-snapshot.py) groups that diff by delta, and pairs measurements by name, so a step that was renamed reads as a removal beside an unrelated addition and its delta is lost.
+Pass `--rename 'old name=new name'` once per renamed step to report it as a delta instead; a rename that takes over a name already in the snapshot reports the displaced measurement as removed, since the change dropped what that name used to mean.
 Regenerate it whenever a change could move Filecoin gas, so the pull request carries the delta as a line diff.
 
-Every state-changing external method has a row, and every opcode in [`src/lib/Script.sol`](../src/lib/Script.sol) appears in at least one `executeScript` row, so a new method or op needs a step here before its gas is tracked.
+Every state-changing external method has a row, every restored [`OperatorLibrary`](../src/lib/Operator.sol) call has the `executeScript/` row carrying the script it builds, and every opcode in [`src/lib/Script.sol`](../src/lib/Script.sol) appears in at least one `executeScript` row, so a new method, call or op needs a step here before its gas is tracked.
+An `executeScript/` row named after one of those calls sends exactly the bytes the library sends, which for the native token is the rail prefix and the op alone, with no SETTOKEN.
+The operator a library call authenticates as is its own caller, so these rows carry no extra frame over the entry points they replace, except the three the mock operator forwards.
 The script steps group several ops each (`moveOps`, `rateOps`, `lockupOps`, `settleReset`) instead of one op per row, because the runner replays every predecessor of each measured step, so a sequence of n steps costs about n²/2 transactions.
 A step has to write something no earlier step already wrote: a message that rewrites a value already in place commits no blocks and prices nothing, which is worth about 14M here.
 
@@ -111,9 +115,15 @@ The sequences mirror `test/Auth.t.sol`, `test/ERC6909.t.sol`, `test/Rail.t.sol`,
 The seven deployment and funding steps precede the prefill and the baseline snapshot, so they are measured linearly against an empty tree.
 Every other operation is measured from the baseline, with 2048 accounts already present.
 
-The findings below were taken against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.0) and `anvil` v1.9.0, before the callback rows were added, so the spans they quote cover that run's operations only.
-
 ## Findings
+
+An op costs far less inside a script than as a send of its own, so what an operator batches decides whether `OperatorLibrary` is dearer than the methods it replaced.
+`executeScript/rateAndLockup` is 44,686,390 for the reprice and the lockup change that `executeScript/modifyRate (accrued)` and `executeScript/lock` send one each for 71,779,968.
+The `LOCK` the batch adds costs 416,761, a sixty-sixth of the 27,510,339 the same op costs as its own send, because a send pays the wasm instance, the body fetch and the message again.
+
+## Findings from the external-method run
+
+These were taken against `fvm-anvil` `0fafabd` (network version 28, builtin actors 18.0.0) and `anvil` v1.9.0, before the callback rows were added and while the rail operations were still external methods, so the spans they quote cover that run's operations only and name its rows.
 
 Filecoin gas is 378-916x EVM gas for the `FilecoinPayV2` operations, and the multiple is largest where EVM gas is smallest: `unlock` and `lock`, the two cheapest calls in EVM gas, carry two of the three largest multiples.
 Across the nine rail operations EVM gas spans 33k-55k and Filecoin gas 18.7M-34.6M, comparable spreads in different orders.

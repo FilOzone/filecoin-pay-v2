@@ -6,6 +6,8 @@ import {VmSafe} from "forge-std/Vm.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {IWFIL} from "../src/interfaces/IWFIL.sol";
+import {OperatorLibrary} from "../src/lib/Operator.sol";
+import {newScript} from "../src/lib/Script.sol";
 import {ALL, CREATE_RAIL, Permissions, TRANSFER} from "../src/lib/Permissions.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary, Stream, StreamState} from "../src/lib/RailId.sol";
 import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
@@ -14,6 +16,7 @@ import {MockERC20} from "../test/mocks/MockERC20.sol";
 
 /// @dev writes vectors/storage.json, the slots and packed words every client library reads through extsload
 contract StorageVectors is Script {
+    using OperatorLibrary for FilecoinPayV2;
     using RailIdLibrary for address;
     using RailIdLibrary for FilecoinPayV2;
     using RailIdLibrary for Stream;
@@ -41,6 +44,7 @@ contract StorageVectors is Script {
     address private constant TOKEN = 0x1111111111111111111111111111111111111111;
     address private constant OPERATOR = 0x2222222222222222222222222222222222222222;
     uint256 private constant NATIVE_TOKEN = 0;
+    address private constant NATIVE = address(0);
     uint256 private constant TOKEN_ID = uint256(uint160(TOKEN));
     /// @dev FilecoinPayV2.users
     uint256 private constant USERS_SLOT = 0;
@@ -89,22 +93,22 @@ contract StorageVectors is Script {
         vm.stopPrank();
 
         vm.startPrank(OPERATOR);
-        payments.createRail(ALICE, BOB, 1, TOKEN_ID);
+        payments.executeScript(newScript().setToken(TOKEN).createRail(ALICE, BOB, 1).build());
 
         vm.roll(1010);
-        payments.modifyRate(ALICE, BOB, 1, TOKEN_ID, 5e15);
-        payments.lock(ALICE, BOB, 1, TOKEN_ID, 10e18);
+        payments.modifyRate(ALICE, BOB, 1, TOKEN, 5e15);
+        payments.lock(ALICE, BOB, 1, TOKEN, 10e18);
 
         // OPERATOR has no code to answer IRailV2.settleRail: a settle spanning no epochs never calls it
         vm.roll(1020);
-        payments.createRail(ALICE, BOB, FLAG_CALLBACK | 2, TOKEN_ID);
-        payments.modifyRate(ALICE, BOB, FLAG_CALLBACK | 2, TOKEN_ID, 3e15);
-        payments.lock(ALICE, BOB, FLAG_CALLBACK | 2, TOKEN_ID, 20e18);
+        payments.executeScript(newScript().setToken(TOKEN).createRail(ALICE, BOB, FLAG_CALLBACK | 2).build());
+        payments.modifyRate(ALICE, BOB, FLAG_CALLBACK | 2, TOKEN, 3e15);
+        payments.lock(ALICE, BOB, FLAG_CALLBACK | 2, TOKEN, 20e18);
 
         vm.roll(1030);
-        payments.createRail(ALICE, CAROL, 3, NATIVE_TOKEN);
-        payments.modifyRate(ALICE, CAROL, 3, NATIVE_TOKEN, 7e12);
-        payments.lock(ALICE, CAROL, 3, NATIVE_TOKEN, 0.5e18);
+        payments.executeScript(newScript().createRail(ALICE, CAROL, 3).build());
+        payments.modifyRate(ALICE, CAROL, 3, NATIVE, 7e12);
+        payments.lock(ALICE, CAROL, 3, NATIVE, 0.5e18);
 
         vm.roll(1040);
         payments.settleRail(OPERATOR, ALICE, BOB, 1, TOKEN_ID);
@@ -121,8 +125,8 @@ contract StorageVectors is Script {
         vm.stopPrank();
 
         vm.startPrank(OPERATOR);
-        payments.createRail(DAVE, CAROL, 4, TOKEN_ID);
-        payments.modifyRate(DAVE, CAROL, 4, TOKEN_ID, 0.3e18);
+        payments.executeScript(newScript().setToken(TOKEN).createRail(DAVE, CAROL, 4).build());
+        payments.modifyRate(DAVE, CAROL, 4, TOKEN, 0.3e18);
         vm.stopPrank();
         vm.roll(1060);
     }

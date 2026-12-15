@@ -4,6 +4,7 @@ pragma solidity ^0.8.37;
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {OperatorLibrary} from "../src/lib/Operator.sol";
 import {CREATE_RAIL, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
 import {newScript} from "../src/lib/Script.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary} from "../src/lib/RailId.sol";
@@ -12,6 +13,7 @@ import {UserLibrary} from "../src/lib/User.sol";
 /// @dev the callback of a terminate or a rate change can terminate or replace the rail it settles,
 /// by its script or by calling back in
 contract CallbackReentryTest is FilecoinPayTest {
+    using OperatorLibrary for FilecoinPayV2;
     using RailIdLibrary for FilecoinPayV2;
     using UserLibrary for FilecoinPayV2;
 
@@ -54,14 +56,14 @@ contract CallbackReentryTest is FilecoinPayTest {
         vm.prank(alice);
         payments.authorize(address(this), CREATE_RAIL | TERMINATE_RAIL);
         createdAt = vm.getBlockNumber();
-        callbackRail = payments.createRail(alice, bob, CALLBACK, NATIVE_TOKEN);
-        plainRail = payments.createRail(alice, bob, PLAIN, NATIVE_TOKEN);
+        callbackRail = payments.createRail(alice, bob, CALLBACK, NATIVE);
+        plainRail = payments.createRail(alice, bob, PLAIN, NATIVE);
 
         vm.deal(alice, deposit);
         vm.prank(alice);
         payments.deposit{value: deposit}();
-        payments.modifyRate(alice, bob, CALLBACK, NATIVE_TOKEN, callbackRate);
-        payments.modifyRate(alice, bob, PLAIN, NATIVE_TOKEN, plainRate);
+        payments.modifyRate(alice, bob, CALLBACK, NATIVE, callbackRate);
+        payments.modifyRate(alice, bob, PLAIN, NATIVE, plainRate);
 
         vm.deal(carol, 10_000);
         vm.prank(carol);
@@ -73,9 +75,16 @@ contract CallbackReentryTest is FilecoinPayTest {
         armed = true;
     }
 
+    /// @dev the calldata an OperatorLibrary call sends, which is what the callback re-enters with
+    function call(bytes memory script) internal pure returns (bytes memory) {
+        return abi.encodeWithSignature("executeScript(bytes)", script);
+    }
+
+    /// @dev the same two ops replaceInScript returns, as one re-entrant call rather than a script
     function replaceByCallingBack() internal {
-        calls.push(abi.encodeCall(payments.terminateRail, (address(this), alice, bob, CALLBACK, NATIVE_TOKEN)));
-        calls.push(abi.encodeCall(payments.createRail, (alice, bob, CALLBACK, NATIVE_TOKEN)));
+        calls.push(
+            call(newScript().setRail(alice, bob, CALLBACK).terminateRail().createRail(alice, bob, CALLBACK).build())
+        );
         armed = true;
     }
 
@@ -85,7 +94,7 @@ contract CallbackReentryTest is FilecoinPayTest {
         vm.roll(createdAt + 20);
         replaceInScript();
         vm.expectRevert(FilecoinPayV2.Behind.selector);
-        payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, CALLBACK, NATIVE);
     }
 
     function testTerminateRejectsReplacementByCallingBack() public {
@@ -93,7 +102,7 @@ contract CallbackReentryTest is FilecoinPayTest {
         vm.roll(createdAt + 20);
         replaceByCallingBack();
         vm.expectRevert(FilecoinPayV2.Behind.selector);
-        payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, CALLBACK, NATIVE);
     }
 
     function testTerminateRejectsReplacementAfterSudoTerminate() public {
@@ -109,7 +118,7 @@ contract CallbackReentryTest is FilecoinPayTest {
             .build();
         armed = true;
         vm.expectRevert(FilecoinPayV2.Behind.selector);
-        payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, CALLBACK, NATIVE);
     }
 
     /// @dev a solvent payer reaches the replacement, which is then what terminates
@@ -117,7 +126,7 @@ contract CallbackReentryTest is FilecoinPayTest {
         fund(1000, 5, 5);
         vm.roll(createdAt + 20);
         replaceInScript();
-        payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, CALLBACK, NATIVE);
 
         assertEq(payments.getRail(callbackRail).settledUpTo, 0, "the replacement is gone");
         assertEq(payments.latest(alice, NATIVE_TOKEN).drainRate, 5, "only the plain rail drains");
@@ -141,16 +150,16 @@ contract CallbackReentryTest is FilecoinPayTest {
         mockScript = newScript().terminateRail().build();
         armed = true;
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.modifyRate(alice, bob, CALLBACK, NATIVE_TOKEN, 7);
+        payments.modifyRate(alice, bob, CALLBACK, NATIVE, 7);
     }
 
     function testModifyRateRejectsTerminateByCallingBack() public {
         fund(1000, 5, 5);
         vm.roll(createdAt + 5);
-        calls.push(abi.encodeCall(payments.terminateRail, (address(this), alice, bob, CALLBACK, NATIVE_TOKEN)));
+        calls.push(call(newScript().setRail(alice, bob, CALLBACK).terminateRail().build()));
         armed = true;
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.modifyRate(alice, bob, CALLBACK, NATIVE_TOKEN, 7);
+        payments.modifyRate(alice, bob, CALLBACK, NATIVE, 7);
     }
 
     function testRateOpRejectsTerminateInScript() public {
@@ -204,7 +213,7 @@ contract CallbackReentryTest is FilecoinPayTest {
                 newScript().transfer(alice, uint128(topUp)).setRail(alice, bob, PLAIN).setRate(plainRate).build();
             armed = true;
         }
-        try payments.terminateRail(address(this), alice, bob, CALLBACK, NATIVE_TOKEN) {} catch {}
+        payments.tryTerminateRail(alice, bob, CALLBACK, NATIVE);
         armed = false;
 
         payments.settleRail(address(this), alice, bob, PLAIN, NATIVE_TOKEN);

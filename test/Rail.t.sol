@@ -6,6 +6,7 @@ import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 
+import {OperatorLibrary} from "../src/lib/Operator.sol";
 import {CREATE_RAIL, MODIFY_RAILS, Permissions, TERMINATE_RAIL} from "../src/lib/Permissions.sol";
 import {FLAG_CALLBACK, RailId, RailIdLibrary, StreamState} from "../src/lib/RailId.sol";
 import {newScript} from "../src/lib/Script.sol";
@@ -13,6 +14,7 @@ import {Checkpoint, UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 
 contract RailTest is FilecoinPayTest {
+    using OperatorLibrary for FilecoinPayV2;
     using RailIdLibrary for address;
     using RailIdLibrary for FilecoinPayV2;
     using UserLibrary for FilecoinPayV2;
@@ -75,7 +77,7 @@ contract RailTest is FilecoinPayTest {
         uint64 nonce = 0;
 
         vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, address(this)));
-        payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
@@ -91,7 +93,7 @@ contract RailTest is FilecoinPayTest {
             "rail id preimage layout changed"
         );
         expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
         assertEq(RailId.unwrap(rail), RailId.unwrap(expectedRailId));
 
         StreamState memory state = payments.getRail(rail);
@@ -100,25 +102,21 @@ contract RailTest is FilecoinPayTest {
         assertEq(state.available, 0);
 
         vm.expectRevert(FilecoinPayV2.Exists.selector);
-        payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
-
-        uint256 invalidToken = (1 << 160) | uint256(uint160(makeAddr("erc20")));
-        vm.expectRevert(FilecoinPayV2.InvalidToken.selector);
-        payments.createRail(alice, bob, nonce, invalidToken);
+        payments.createRail(alice, bob, nonce, NATIVE);
     }
 
     function testRate() public {
         uint64 nonce = 0;
 
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
 
         uint40 createdAt = uint40(vm.getBlockNumber());
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         StreamState memory state = payments.getRail(rail);
         assertEq(state.incomingRate, 0);
@@ -129,7 +127,7 @@ contract RailTest is FilecoinPayTest {
         uint40 fiftyAt = uint40(vm.getBlockNumber());
         expectSettled(rail, fiftyAt, 0);
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
 
         state = payments.getRail(rail);
         assertEq(state.incomingRate, 50);
@@ -181,7 +179,7 @@ contract RailTest is FilecoinPayTest {
         expectSettled(rail, fiftyAt + 10, 450);
         expectDisbursed(rail, address(this), alice, bob, 9, 441);
         expectRateSet(rail, 0);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 0);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 0);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 490);
         assertFees(10);
@@ -235,7 +233,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -311,7 +309,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -319,7 +317,7 @@ contract RailTest is FilecoinPayTest {
 
         uint256 fiftyAt = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
 
         vm.roll(fiftyAt + 2);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 400);
@@ -347,7 +345,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -355,9 +353,9 @@ contract RailTest is FilecoinPayTest {
 
         uint256 fiftyAt = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
         expectRateSet(rail, 70);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 70);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 70);
 
         assertEq(payments.getRail(rail).incomingRate, 70);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 500);
@@ -369,20 +367,20 @@ contract RailTest is FilecoinPayTest {
     function testRateSumOverflowReverts() public {
         vm.prank(alice);
         payments.authorize(address(this), CREATE_RAIL);
-        payments.createRail(alice, bob, 0, NATIVE_TOKEN);
-        payments.createRail(alice, bob, 1, NATIVE_TOKEN);
+        payments.createRail(alice, bob, 0, NATIVE);
+        payments.createRail(alice, bob, 1, NATIVE);
 
-        payments.modifyRate(alice, bob, 0, NATIVE_TOKEN, type(uint88).max);
+        payments.modifyRate(alice, bob, 0, NATIVE, type(uint88).max);
 
         vm.expectRevert(stdError.arithmeticError);
-        payments.modifyRate(alice, bob, 1, NATIVE_TOKEN, 1);
+        payments.modifyRate(alice, bob, 1, NATIVE, 1);
 
         bytes memory script = newScript().setRail(alice, bob, 1).setRate(1).build();
         vm.expectRevert(stdError.arithmeticError);
         payments.executeScript(script);
 
-        payments.modifyRate(alice, bob, 0, NATIVE_TOKEN, 1);
-        payments.modifyRate(alice, bob, 1, NATIVE_TOKEN, type(uint88).max - 1);
+        payments.modifyRate(alice, bob, 0, NATIVE, 1);
+        payments.modifyRate(alice, bob, 1, NATIVE, type(uint88).max - 1);
         assertCheckpoint(alice, 0, type(uint88).max, uint40(vm.getBlockNumber()));
     }
 
@@ -402,34 +400,28 @@ contract RailTest is FilecoinPayTest {
         uint64 nonce = 0;
 
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         vm.prank(alice);
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
-
-        // the caller must be an end of the rail before its existence is ever read
-        address carol = makeAddr("carol");
-        vm.prank(carol);
-        vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, carol));
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRailBy(address(this), bob, nonce, NATIVE);
     }
 
     function testLock() public {
         uint64 nonce = 0;
 
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 50);
 
         vm.expectRevert(FilecoinPayV2.RailNotCreated.selector);
-        payments.unlock(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.unlock(alice, bob, nonce, NATIVE, 50);
 
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
 
         uint40 createdAt = uint40(vm.getBlockNumber());
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         StreamState memory state = payments.getRail(rail);
         assertEq(state.incomingRate, 0);
@@ -437,7 +429,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(state.available, 0);
 
         vm.expectRevert(FilecoinPayV2.InsufficientBalance.selector);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 50);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -446,19 +438,19 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 500);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
 
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 50);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
 
         expectDisbursed(rail, address(this), alice, bob, 0, 25);
-        payments.disburse(alice, bob, nonce, NATIVE_TOKEN, 25);
+        payments.disburse(alice, bob, nonce, NATIVE, 25);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 450);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 25);
 
         vm.expectRevert(stdError.arithmeticError);
-        payments.unlock(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.unlock(alice, bob, nonce, NATIVE, 50);
 
-        payments.unlock(alice, bob, nonce, NATIVE_TOKEN, 25);
+        payments.unlock(alice, bob, nonce, NATIVE, 25);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 475);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 25);
     }
@@ -478,16 +470,16 @@ contract RailTest is FilecoinPayTest {
 
         RailId expectedRailId = RailIdLibrary.getRailId(address(this).deriveRail(alice, bob, NATIVE_TOKEN, nonce));
         expectRailCreated(alice, bob, address(this), expectedRailId, nonce);
-        RailId railId = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId railId = payments.createRail(alice, bob, nonce, NATIVE);
         assertEq(RailId.unwrap(railId), RailId.unwrap(expectedRailId));
 
         uint256 fiftyAt = vm.getBlockNumber();
         expectRateSet(railId, 40);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 40);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 40);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 100);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0);
 
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 30);
+        payments.lock(alice, bob, nonce, NATIVE, 30);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 70);
 
         vm.roll(fiftyAt + 1);
@@ -497,23 +489,23 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
 
         vm.expectRevert(FilecoinPayV2.Behind.selector);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 5);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 5);
 
         vm.expectRevert(FilecoinPayV2.InsufficientBalance.selector);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 5);
+        payments.lock(alice, bob, nonce, NATIVE, 5);
 
         expectDisbursed(railId, address(this), alice, bob, 0, 5);
-        payments.disburse(alice, bob, nonce, NATIVE_TOKEN, 5);
+        payments.disburse(alice, bob, nonce, NATIVE, 5);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 5);
         assertFees(0);
 
-        payments.unlock(alice, bob, nonce, NATIVE_TOKEN, 20);
+        payments.unlock(alice, bob, nonce, NATIVE, 20);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 10);
 
         expectSettled(railId, fiftyAt + 2, 80);
         expectDisbursed(railId, address(this), alice, bob, 1, 79);
         expectRateSet(railId, 5);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 5);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 5);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 10);
 
         vm.roll(fiftyAt + 3);
@@ -530,7 +522,7 @@ contract RailTest is FilecoinPayTest {
         expectDisbursed(railId, address(this), alice, bob, 0, 10);
         expectTerminated(railId, address(this));
         expectDisbursed(railId, address(this), alice, bob, 0, 5);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the lockup went to the debt, not back");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 99, "every deposited attoFIL left alice");
         assertFees(1);
@@ -542,7 +534,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 300);
         vm.prank(alice);
@@ -550,8 +542,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 150);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 150);
 
         // 150 funds three blocks, so the fourth is one block of debt against a lockup of 150
         vm.roll(start + 4);
@@ -561,7 +553,7 @@ contract RailTest is FilecoinPayTest {
         expectDisbursed(rail, address(this), alice, bob, 3, 147);
         expectTerminated(rail, address(this));
         expectDisbursed(rail, address(this), alice, bob, 1, 49);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 196, "three blocks settled and one came out of the lockup");
@@ -575,7 +567,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 300);
         vm.prank(alice);
@@ -583,8 +575,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 150);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 150);
 
         vm.roll(start + 4);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
@@ -594,7 +586,7 @@ contract RailTest is FilecoinPayTest {
         expectTerminated(rail, alice);
         expectDisbursed(rail, address(this), alice, bob, 3, 147);
         vm.prank(alice);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRailBy(address(this), bob, nonce, NATIVE);
 
         assertEq(payments.getRail(rail).settledUpTo, 0, "the rail is gone");
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 294, "one block of debt took the whole lockup");
@@ -602,7 +594,9 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0, "the payer who walked away gets no refund");
     }
 
-    function testTerminateRejectsInvalidToken() public {
+    /// @dev settleRail is the one entry point left that derives a rail from a token id rather than
+    /// from an address, so it is where a token id wider than an address has to be refused
+    function testSettleRejectsInvalidToken() public {
         address alice = makeAddr("alice");
         address bob = makeAddr("bob");
 
@@ -610,28 +604,25 @@ contract RailTest is FilecoinPayTest {
 
         vm.prank(alice);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 1000);
         vm.prank(alice);
         payments.deposit{value: 1000}();
 
         uint256 start = vm.getBlockNumber();
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 1);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 500);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 1);
+        payments.lock(alice, bob, nonce, NATIVE, 500);
         vm.roll(start + 10);
 
         // same low 20 bytes as NATIVE_TOKEN, so it derives the native rail
         uint256 invalidToken = 1 << 200;
 
         vm.expectRevert(FilecoinPayV2.InvalidToken.selector);
-        vm.prank(alice);
-        payments.terminateRail(address(this), alice, bob, nonce, invalidToken);
-
-        vm.expectRevert(FilecoinPayV2.InvalidToken.selector);
-        payments.terminateRail(address(this), alice, bob, nonce, invalidToken);
+        payments.settleRail(address(this), alice, bob, nonce, invalidToken);
 
         assertEq(payments.getRail(rail).available, 500, "the rail keeps its lockup");
+        assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 0, "and settles nothing");
     }
 
     function testTerminateByPayerScriptForfeitsWholeLockup() public {
@@ -640,7 +631,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 300);
         vm.prank(alice);
@@ -648,8 +639,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 150);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 150);
 
         vm.roll(start + 4);
         bytes memory script = newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
@@ -674,7 +665,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL | TERMINATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL | TERMINATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 300);
         vm.prank(alice);
@@ -682,8 +673,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 150);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 150);
 
         vm.roll(start + 4);
         bytes memory script = newScript().sudo(alice).setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
@@ -715,9 +706,10 @@ contract RailTest is FilecoinPayTest {
         vm.stopPrank();
 
         vm.startPrank(appA);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 4);
+        payments.createRail(alice, bob, nonce, NATIVE);
+        payments.lock(alice, bob, nonce, NATIVE, 4);
         vm.stopPrank();
+        RailId rail = RailIdLibrary.getRailId(appA.deriveRail(alice, bob, NATIVE_TOKEN, nonce));
 
         bytes memory script = newScript().sudo(alice).setRail(alice, bob, nonce).terminateRailBy(appA).build();
         vm.prank(appB);
@@ -730,7 +722,7 @@ contract RailTest is FilecoinPayTest {
         // alice keeps the exit she alone can delegate, forfeit and all
         vm.prank(alice);
         expectTerminated(rail, alice);
-        payments.terminateRail(appA, alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRailBy(appA, bob, nonce, NATIVE);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 6);
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 4);
     }
@@ -747,7 +739,8 @@ contract RailTest is FilecoinPayTest {
         payments.authorize(carol, CREATE_RAIL);
         vm.stopPrank();
         vm.prank(carol);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        payments.createRail(alice, bob, nonce, NATIVE);
+        RailId rail = RailIdLibrary.getRailId(carol.deriveRail(alice, bob, NATIVE_TOKEN, nonce));
 
         // every grant of carol's but the one that says anything about the rails she runs
         vm.prank(carol);
@@ -778,7 +771,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 300);
         vm.prank(alice);
@@ -786,8 +779,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 20);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 20);
 
         // 280 funds five whole blocks, leaving three owed against a lockup of 20
         vm.roll(start + 8);
@@ -795,7 +788,7 @@ contract RailTest is FilecoinPayTest {
         expectDisbursed(rail, address(this), alice, bob, 5, 245);
         expectTerminated(rail, address(this));
         expectDisbursed(rail, address(this), alice, bob, 0, 20);
-        payments.terminateRail(address(this), alice, bob, nonce, NATIVE_TOKEN);
+        payments.terminateRail(alice, bob, nonce, NATIVE);
 
         assertEq(payments.balanceOf(bob, NATIVE_TOKEN), 265, "250 settled plus the whole lockup");
         assertFees(5);
@@ -808,7 +801,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -816,8 +809,8 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
-        payments.lock(alice, bob, nonce, NATIVE_TOKEN, 100);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
+        payments.lock(alice, bob, nonce, NATIVE, 100);
 
         vm.roll(start + 2);
         bytes memory script = newScript().setRail(alice, bob, nonce).terminateRail().build();
@@ -844,7 +837,7 @@ contract RailTest is FilecoinPayTest {
         vm.prank(alice);
         expectAuthorized(alice, address(this), CREATE_RAIL);
         payments.authorize(address(this), CREATE_RAIL);
-        RailId rail = payments.createRail(alice, bob, nonce, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, bob, nonce, NATIVE);
 
         vm.deal(alice, 500);
         vm.prank(alice);
@@ -852,7 +845,7 @@ contract RailTest is FilecoinPayTest {
 
         uint256 start = vm.getBlockNumber();
         expectRateSet(rail, 50);
-        payments.modifyRate(alice, bob, nonce, NATIVE_TOKEN, 50);
+        payments.modifyRate(alice, bob, nonce, NATIVE, 50);
 
         bytes memory script = newScript().setRail(alice, bob, nonce).terminateRailBy(address(this)).build();
 
@@ -886,12 +879,12 @@ contract RailTest is FilecoinPayTest {
 
         uint256 createdAt = vm.getBlockNumber();
         // a rail to the payer herself credits the balance that her own drain charges
-        RailId rail = payments.createRail(alice, alice, 0, NATIVE_TOKEN);
+        RailId rail = payments.createRail(alice, alice, 0, NATIVE);
 
         vm.deal(alice, supply);
         vm.prank(alice);
         payments.deposit{value: supply}();
-        payments.modifyRate(alice, alice, 0, NATIVE_TOKEN, rate);
+        payments.modifyRate(alice, alice, 0, NATIVE, rate);
         assertCheckpoint(alice, supply, rate, uint40(createdAt));
 
         vm.roll(createdAt + span);
@@ -909,7 +902,7 @@ contract RailTest is FilecoinPayTest {
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), supply - fee, "the drain matches the credit");
 
         // the roll-forward charges the whole span at the whole rate
-        payments.modifyRate(alice, alice, 0, NATIVE_TOKEN, 0);
+        payments.modifyRate(alice, alice, 0, NATIVE, 0);
         assertCheckpoint(alice, supply - fee, 0, uint40(createdAt + span));
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN), supply - fee, "every attoFIL but the fee is still alice's");
     }
