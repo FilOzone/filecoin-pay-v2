@@ -605,22 +605,21 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
-    function executeScript(bytes calldata script) external payable returns (bytes32[] memory) {
+    function _execute(Auth memory auth, bytes calldata script) private {
         if (msg.value > 0) {
             deposit();
         }
         (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(_start(ALL), curr, end, curr);
+        (, uint256 out) = _dispatch(auth, curr, end, curr);
         scriptReturn(curr, out);
     }
 
+    function executeScript(bytes calldata script) external payable returns (bytes32[] memory) {
+        _execute(_start(ALL), script);
+    }
+
     function executeScript(Permissions scope, bytes calldata script) external payable returns (bytes32[] memory) {
-        if (msg.value > 0) {
-            deposit();
-        }
-        (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(_start(scope), curr, end, curr);
-        scriptReturn(curr, out);
+        _execute(_start(scope), script);
     }
 
     error Truncated();
