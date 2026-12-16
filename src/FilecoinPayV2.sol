@@ -489,6 +489,7 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         require(stream.exists(), RailNotCreated());
     }
 
+    /// @dev this function assumes memory is zeroed which is only guaranteed at the start of execution
     function _start(Permissions scope) private view returns (Auth memory auth) {
         assembly ("memory-safe") {
             auth := mload(0x40)
