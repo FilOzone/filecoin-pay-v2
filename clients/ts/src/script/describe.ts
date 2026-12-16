@@ -26,6 +26,9 @@ function rail(from: Address, recipient: Address, nonce: bigint): string {
   return `rail from ${from} to ${recipient} with nonce ${nonce}${breakdown}`
 }
 
+// _creditWithFee: amount / 50 on FIL, WFIL and USDFC, else amount / 25, rounded down.
+const LESS_FEE = "less Filecoin Pay's fee (2% on FIL, WFIL and USDFC, 4% on other tokens)"
+
 // Amounts and rates reach the templates already formatted.
 type Args<N extends OpName> = Extract<DecodedOp, { op: N }>['args']
 type Shown<T> = { [K in keyof T]: K extends 'amount' | 'rate' ? string : T[K] }
@@ -64,16 +67,16 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   increaseRate: ({ rate }) => `Increase the selected rail's rate by ${rate} per epoch.`,
   decreaseRate: ({ rate }) => `Decrease the selected rail's rate by ${rate} per epoch.`,
   setRate: ({ rate }) => `Set the selected rail's rate to ${rate} per epoch.`,
-  disburseAll: () => "Pay out the selected rail's entire lockup to its recipient.",
-  disburse: ({ amount }) => `Pay out ${amount} of the selected rail's lockup to its recipient.`,
-  pay: ({ amount }) => `Pay ${amount} from the payer's balance to the selected rail's recipient.`,
+  disburseAll: () => `Pay out the selected rail's entire lockup to its recipient, ${LESS_FEE}.`,
+  disburse: ({ amount }) => `Pay out ${amount} of the selected rail's lockup to its recipient, ${LESS_FEE}.`,
+  pay: ({ amount }) => `Pay ${amount} from the payer's balance to the selected rail's recipient, ${LESS_FEE}.`,
   lock: ({ amount }) => `Move ${amount} from the payer's balance into the selected rail's lockup.`,
   unlock: ({ amount }) => `Move ${amount} from the selected rail's lockup back to the payer's balance.`,
   setAvailable: ({ amount }) => `Lock or unlock funds so the selected rail's lockup becomes exactly ${amount}.`,
   terminateRail: () =>
-    "Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.",
+    `Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, ${LESS_FEE}, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.`,
   terminateRailBy: ({ operator }) =>
-    `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator; the rail's entire remaining lockup is paid to its recipient, even if nothing is owed.`,
+    `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator; the rail's entire remaining lockup is paid to its recipient, ${LESS_FEE}, even if nothing is owed. Unless the operator is the current account, the final settlement skips the operator's callback.`,
   extsload: ({ slot }) => `Read the storage word at ${slot} and append it to the words executeScript returns.`,
 }
 

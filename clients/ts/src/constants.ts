@@ -66,13 +66,14 @@ export function hasPermissions(permissions: bigint, required: bigint): boolean {
 /**
  * High bit of a rail nonce. A rail created with it settles through its
  * operator, which the contract calls whenever a settlement covers at least
- * one epoch.
+ * one epoch, except the last one when the payer terminates the rail.
  *
  * The operator must be a contract implementing `IRailV2`. With any other
  * operator the rail works only in the block it is created in: from the next
- * block settling it, changing its rate and terminating it all revert, so it
- * can never be closed and keeps draining the payer's balance at its rate. The
- * operator can still unlock its lockup.
+ * block settling it, changing its rate and the operator terminating it all
+ * revert. It keeps draining the payer's balance at its rate until the payer
+ * terminates it, paying the recipient the whole lockup. The operator can
+ * still unlock its lockup.
  *
  * @example
  * ```ts

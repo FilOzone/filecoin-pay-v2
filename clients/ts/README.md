@@ -38,9 +38,10 @@ functions throw is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
 `decodeScript` throws on an unknown opcode and on a truncated op.
 
 A rail whose nonce has `FLAG_CALLBACK` set settles through its operator, so the operator must be a
-contract implementing `IRailV2`. With any other operator the rail works only in the block it is created
-in: from the next block settling it, changing its rate and terminating it all revert, so it can never
-be closed and keeps draining the payer's balance at its rate. The operator can still unlock its lockup.
+contract implementing `IRailV2`.
+With any other operator the rail works only in the block it is created in: from the next block settling it, changing its rate and the operator terminating it all revert.
+It keeps draining the payer's balance at its rate until the payer terminates it, paying the recipient the whole lockup.
+The operator can still unlock its lockup.
 
 ### Describing a script
 
@@ -140,6 +141,7 @@ The layout follows `src/lib/User.sol` and `src/lib/RailId.sol`. The tests check 
 
 A rail's `incomingRate` is what the payer is charged per epoch. The contract takes a fee from each
 payment, so the recipient receives less than the rate.
+The fee is 2% on FIL, WFIL and USDFC and 4% on other tokens, rounded down.
 
 Which balance to read:
 
