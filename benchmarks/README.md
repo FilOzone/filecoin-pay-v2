@@ -28,6 +28,8 @@ A plain deposit writes the balance word and nothing else, so each patched word i
 
 The ballast covers `FilecoinPayV2` only.
 `MockERC20` stands in for a real token and keeps a nearly empty tree, so the `setup:` rows and the ERC-20 half of `executeScript` are still measured against one.
+`WFIL` is written to its mainnet address with `anvil_setCode`, because the constructor records that address and nothing deploys it, and it keeps a nearly empty tree for the same reason.
+`auction:unwrap` therefore prices the `withdraw` entry point as another contract's frame reaches it, against a token actor that is barely populated.
 
 ## Isolation
 
