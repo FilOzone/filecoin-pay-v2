@@ -86,10 +86,3 @@ export const FLAG_CALLBACK = 1n << 63n
  * first `setToken`.
  */
 export const NATIVE_TOKEN = zeroAddress
-
-/**
- * The address Multicall3 is deployed at on Filecoin mainnet and calibration,
- * as on most chains. `readSlots` falls back to it when the client's chain
- * defines none, which is the case for viem's stock `filecoinCalibration`.
- */
-export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'

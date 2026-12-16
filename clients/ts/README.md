@@ -152,10 +152,9 @@ Which balance to read:
   network call.
 
 `readCheckpoint`, `readPermissions`, `readRail` and `readAccountState` each use one `eth_getStorageAt`.
-`readSlots` and `readAccountStates` read several slots at one block through Multicall3, in one request
-for a short list. The Multicall3 address is `multicallAddress` when given, else the one the client's
-chain defines, else `MULTICALL3_ADDRESS`, the standard address. viem's stock `filecoinCalibration` has
-no Multicall3 entry, and the fallback covers it.
+`readSlots` and `readAccountStates` read several slots at one block with one `eth_call` to `executeScript`, a script of one `extsload` op per slot.
+Any number of slots goes out as one request.
+They need no Multicall3, and work with a client that has no account.
 
 Reads that must be consistent with each other take the same `blockNumber`. A `blockNumber` that lands
 on a Filecoin null round makes the read fail on Lotus-based nodes; the default, the latest block, is
@@ -194,8 +193,8 @@ const canCreateRails = hasPermissions(hexToBigInt(permissionsWord), Permissions.
 A rail's lockup is the `available` field of its state: funds locked from the payer. On a rail created
 with `FLAG_CALLBACK` it also holds the settled amounts the operator has not disbursed yet.
 
-`extsloadCall` gives the same slot read as a plain call, to mix into your own `multicall` next to calls
-to other contracts:
+`extsloadCall` gives one slot read as a plain call to the contract's `extsload`, to mix into your own `multicall` next to calls to other contracts.
+For Filecoin Pay slots alone, `readSlots` costs less gas:
 
 ```ts
 const [payerWord, walletBalance] = await multicall(client, {
@@ -207,8 +206,8 @@ const [payerWord, walletBalance] = await multicall(client, {
 })
 ```
 
-The storage functions throw a `StorageError` for a word that is not 32 bytes or an epoch before the
-checkpoint. They do not validate their other inputs: an invalid address or a nonce outside `uint64`
+The storage functions throw a `StorageError` for a word that is not 32 bytes, a node answer with the wrong number of words, or an epoch before the checkpoint.
+They do not validate their other inputs: an invalid address or a nonce outside `uint64`
 passed to a slot function surfaces viem's own error (`InvalidAddressError`, `IntegerOutOfRangeError`),
 and the readers also pass on viem's read errors.
 
