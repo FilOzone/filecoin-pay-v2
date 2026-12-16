@@ -6,9 +6,13 @@ import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
+import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
+import {OperatorLibrary} from "../src/lib/Operator.sol";
 import {CREATE_RAIL} from "../src/lib/Permissions.sol";
 
 contract FeeTest is FilecoinPayTest {
+    using OperatorLibrary for FilecoinPayV2;
+
     /// @dev neither rate divides it, and halving it truncates, so a fee read as 2% cannot come from
     /// dividing an already-halved amount by 50
     uint88 private constant RAGGED = 9_999;
@@ -23,7 +27,7 @@ contract FeeTest is FilecoinPayTest {
     }
 
     function fund(uint256 token, uint256 amount) private {
-        if (token == NATIVE_TOKEN) {
+        if (token == NATIVE_TOKEN_ID) {
             vm.deal(alice, amount);
             vm.prank(alice);
             payments.deposit{value: amount}();
@@ -51,11 +55,11 @@ contract FeeTest is FilecoinPayTest {
         uint256 collected = payments.balanceOf(address(auction), token);
         uint256 received = payments.balanceOf(bob, token);
 
-        payments.createRail(alice, bob, nonce, token);
-        payments.modifyRate(alice, bob, nonce, token, amount);
+        payments.createRail(alice, bob, nonce, address(uint160(token)));
+        payments.modifyRate(alice, bob, nonce, address(uint160(token)), amount);
         vm.roll(vm.getBlockNumber() + 1);
         payments.settleRail(address(this), alice, bob, nonce, token);
-        payments.modifyRate(alice, bob, nonce, token, 0);
+        payments.modifyRate(alice, bob, nonce, address(uint160(token)), 0);
 
         fee = payments.balanceOf(address(auction), token) - collected;
         assertEq(payments.balanceOf(bob, token) - received, amount - fee, "the recipient gets the rest");
@@ -63,8 +67,8 @@ contract FeeTest is FilecoinPayTest {
     }
 
     function testNativeFee() public {
-        assertEq(streamOnce(NATIVE_TOKEN, 0, RAGGED), 199, "native FIL pays 2% of 9999, floored");
-        assertEq(streamOnce(NATIVE_TOKEN, 1, SUB_FEE), 0, "2% of 49 floors away");
+        assertEq(streamOnce(NATIVE_TOKEN_ID, 0, RAGGED), 199, "native FIL pays 2% of 9999, floored");
+        assertEq(streamOnce(NATIVE_TOKEN_ID, 1, SUB_FEE), 0, "2% of 49 floors away");
     }
 
     function testWFILFee() public {

@@ -26,12 +26,12 @@ contract WithdrawTest is FilecoinPayTest {
     function testWithdraw() public {
         vm.prank(alice);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN, 200);
+        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN_ID, 200);
         vm.startSnapshotGas("withdraw", "native");
         payments.withdraw(address(0), 200);
         vm.stopSnapshotGas();
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 300);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 300);
         assertEq(alice.balance, 200);
         assertEq(address(payments).balance, 300);
 
@@ -53,10 +53,10 @@ contract WithdrawTest is FilecoinPayTest {
     function testWithdrawTo() public {
         vm.prank(alice);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN, 500);
+        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN_ID, 500);
         payments.withdrawTo(address(0), bob, 500);
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 0);
         assertEq(bob.balance, 500);
         assertEq(address(payments).balance, 0);
 
@@ -76,12 +76,12 @@ contract WithdrawTest is FilecoinPayTest {
         bytes memory script = newScript().withdraw(200).build();
         vm.prank(alice);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN, 200);
+        emit IERC6909.Transfer(alice, alice, address(0), NATIVE_TOKEN_ID, 200);
         vm.startSnapshotGas("executeScript", "withdrawNative");
         payments.executeScript(script);
         vm.stopSnapshotGas();
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 300);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 300);
         assertEq(alice.balance, 200);
         assertEq(address(payments).balance, 300);
 
@@ -122,7 +122,7 @@ contract WithdrawTest is FilecoinPayTest {
         vm.prank(bob);
         payments.executeScript(script);
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 400);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 400);
         assertEq(bob.balance, 100);
     }
 
@@ -132,6 +132,6 @@ contract WithdrawTest is FilecoinPayTest {
         vm.expectRevert(abi.encodeWithSelector(FilecoinPayV2.Unauthorized.selector, alice, alice));
         payments.executeScript(ALL & ~WITHDRAW, script);
 
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 500);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 500);
     }
 }

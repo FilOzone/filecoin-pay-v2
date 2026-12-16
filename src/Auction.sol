@@ -27,7 +27,7 @@ uint256 constant LN2 = 693147180559945309; // ln2 * UNIT, so dividing by it also
 contract Auction {
     IFilecoinPayV2 private immutable PAYMENTS;
     IWFIL private immutable WFIL;
-    uint256 private constant NATIVE_TOKEN = 0;
+    uint256 private constant NATIVE_TOKEN_ID = 0;
 
     struct DutchAuction {
         int64 logPrice; // Q32.32 log2(attoFIL per token unit)
@@ -73,7 +73,7 @@ contract Auction {
         PAYMENTS.executeScript{value: selfBalance}(
             WITHDRAW_TO,
             newScript()
-                .withdrawTo(uint128(selfBalance + PAYMENTS.balanceOf(address(this), NATIVE_TOKEN)), BURN_ADDRESS)
+                .withdrawTo(uint128(selfBalance + PAYMENTS.balanceOf(address(this), NATIVE_TOKEN_ID)), BURN_ADDRESS)
                 .build()
         );
     }

@@ -8,8 +8,6 @@ import {BURN_ADDRESS} from "fvm-solidity/FVMActors.sol";
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 import {IERC6909} from "forge-std/interfaces/IERC6909.sol";
 
-import {MockERC20} from "./mocks/MockERC20.sol";
-
 import {Auction, DECAY_LOG_INTERVAL, LOG_BIAS, LOG_MAX, LOG_ONE, SCALE_HALF_LIFE} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {TRANSFER} from "../src/lib/Permissions.sol";
@@ -20,7 +18,7 @@ contract AuctionTest is FilecoinPayTest {
         vm.deal(from, amount);
         vm.prank(from);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(from, address(0), to, NATIVE_TOKEN, amount);
+        emit IERC6909.Transfer(from, address(0), to, NATIVE_TOKEN_ID, amount);
         payments.depositTo{value: amount}(to);
     }
 
@@ -30,17 +28,12 @@ contract AuctionTest is FilecoinPayTest {
         vm.deal(address(auction), 2 ether);
 
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(address(auction), address(0), address(auction), NATIVE_TOKEN, 2 ether);
+        emit IERC6909.Transfer(address(auction), address(0), address(auction), NATIVE_TOKEN_ID, 2 ether);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(address(auction), address(auction), address(0), NATIVE_TOKEN, 7 ether);
+        emit IERC6909.Transfer(address(auction), address(auction), address(0), NATIVE_TOKEN_ID, 7 ether);
         auction.burn();
 
         assertEq(BURN_ADDRESS.balance, 7 ether);
-    }
-
-    function mockAndDepositTo(MockERC20 token, address from, address to, uint256 amount) internal {
-        token.mint(from, amount);
-        erc20DepositTo(IERC20(address(token)), from, to, amount);
     }
 
     function erc20DepositTo(IERC20 token, address from, address to, uint256 amount) internal {
@@ -85,9 +78,9 @@ contract AuctionTest is FilecoinPayTest {
         assertEq(BURN_ADDRESS.balance, 0);
 
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(address(auction), address(0), address(auction), NATIVE_TOKEN, 5 ether);
+        emit IERC6909.Transfer(address(auction), address(0), address(auction), NATIVE_TOKEN_ID, 5 ether);
         vm.expectEmit(address(payments));
-        emit IERC6909.Transfer(address(auction), address(auction), address(0), NATIVE_TOKEN, 5 ether);
+        emit IERC6909.Transfer(address(auction), address(auction), address(0), NATIVE_TOKEN_ID, 5 ether);
         auction.burn();
 
         assertEq(address(auction).balance, 0);
@@ -430,7 +423,7 @@ contract AuctionTest is FilecoinPayTest {
         fund(1, 16 ether);
         vm.prank(alice);
         auction.accept(address(usdfc), 0, 1);
-        assertEq(payments.balanceOf(alice, NATIVE_TOKEN), 0);
+        assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 0);
         assertEq(logPriceOf(address(usdfc)), int64(LOG_MAX));
     }
 

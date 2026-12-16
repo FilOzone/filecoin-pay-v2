@@ -15,7 +15,8 @@ import {
     WITHDRAW,
     WITHDRAW_TO
 } from "../src/lib/Permissions.sol";
-import {RailId} from "../src/lib/RailId.sol";
+import {OperatorLibrary} from "../src/lib/Operator.sol";
+import {RailId, RailIdLibrary} from "../src/lib/RailId.sol";
 import {AUTHORIZE as AUTHORIZE_OP, ScriptBuilder, newScript} from "../src/lib/Script.sol";
 import {UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
@@ -25,6 +26,8 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 
 /// @dev the dispatcher reads what an op requires out of one packed table, so every entry needs a case
 contract ScriptPermissionsTest is FilecoinPayTest {
+    using OperatorLibrary for FilecoinPayV2;
+    using RailIdLibrary for address;
     using UserLibrary for FilecoinPayV2;
 
     address private constant ALICE = 0xA11cea11CEA11CEA11cEa11CeA11ceA11CEA11Ce;
@@ -56,9 +59,9 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         vm.prank(BOB);
         payments.authorize(ALICE, CREATE_RAIL);
         vm.startPrank(ALICE);
-        payments.createRail(BOB, CAROL, 0, tokenId);
-        payments.modifyRate(BOB, CAROL, 0, tokenId, 10);
-        payments.lock(BOB, CAROL, 0, tokenId, 200);
+        payments.createRail(BOB, CAROL, 0, address(token));
+        payments.modifyRate(BOB, CAROL, 0, address(token), 10);
+        payments.lock(BOB, CAROL, 0, address(token), 200);
         vm.stopPrank();
         return _script().setRail(BOB, CAROL, 0);
     }
@@ -116,7 +119,8 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         emit FilecoinPayV2.Authorized(BOB, ALICE, CREATE_RAIL);
         payments.authorize(ALICE, CREATE_RAIL);
         vm.prank(ALICE);
-        RailId rail = payments.createRail(BOB, CAROL, 0, tokenId);
+        payments.createRail(BOB, CAROL, 0, address(token));
+        RailId rail = RailIdLibrary.getRailId(ALICE.deriveRail(BOB, CAROL, tokenId, 0));
 
         bytes memory script = _script().setRail(BOB, CAROL, 0).terminateRail().build();
         _rejects(~MODIFY_RAILS, script);
@@ -131,7 +135,8 @@ contract ScriptPermissionsTest is FilecoinPayTest {
         emit FilecoinPayV2.Authorized(ALICE, BOB, CREATE_RAIL);
         payments.authorize(BOB, CREATE_RAIL);
         vm.prank(BOB);
-        RailId rail = payments.createRail(ALICE, CAROL, 0, tokenId);
+        payments.createRail(ALICE, CAROL, 0, address(token));
+        RailId rail = RailIdLibrary.getRailId(BOB.deriveRail(ALICE, CAROL, tokenId, 0));
 
         bytes memory script = _script().setRail(ALICE, CAROL, 0).terminateRailBy(BOB).build();
         // the bit BOB holds to open the rail is not the bit that ends it

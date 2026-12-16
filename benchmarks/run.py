@@ -69,6 +69,8 @@ RAIL_UNLOCK = 75
 RAIL_UNLOCK_PARTIAL = 10
 RAIL_RATE_DELTA = 25
 RAIL_RATE_FINAL = 10
+# a rate the rail is not already at, so the batched SETRATE settles rather than short-circuits
+RAIL_RATE_BATCHED = 30
 # the rail the external-entry-point steps operate on
 RAIL_NONCE = 0
 # the first sale takes half the lot, so the second is priced against a memory above the balance
@@ -422,16 +424,59 @@ class Runner:
             )
         ).hex()
 
-    def create_rail_script(self) -> str:
-        """The script op against the external entry point, on a nonce no other step holds."""
+    def create_rail_script(self, nonce: int) -> str:
+        """OperatorLibrary.createRail, the one restored call that opens its own rail."""
         return "0x" + b"".join(
             (
                 bytes([CREATERAIL]),
                 bytes.fromhex(self.alice[2:]),
                 bytes.fromhex(self.bob[2:]),
-                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                nonce.to_bytes(8, "big"),
             )
         ).hex()
+
+    def rail(self, nonce: int) -> bytes:
+        """What OperatorLibrary puts before a rail op: the far side of the rail and its nonce.
+
+        A script starts on the native token, so none of these restored calls carries SETTOKEN.
+        """
+        return b"".join(
+            (
+                bytes([SETRAIL]),
+                bytes.fromhex(self.alice[2:]),
+                bytes.fromhex(self.bob[2:]),
+                nonce.to_bytes(8, "big"),
+            )
+        )
+
+    def rate_script(self, nonce: int, rate: int) -> str:
+        """OperatorLibrary.modifyRate."""
+        return "0x" + (self.rail(nonce) + bytes([SETRATE]) + rate.to_bytes(11, "big")).hex()
+
+    def amount_script(self, nonce: int, op: int, amount: int) -> str:
+        """OperatorLibrary.lock, unlock and disburse, which differ only in the op."""
+        return "0x" + (self.rail(nonce) + bytes([op]) + amount.to_bytes(16, "big")).hex()
+
+    def rate_and_lockup_script(self, nonce: int) -> str:
+        """A reprice and a lockup change on one rail, in one script.
+
+        Read against the modifyRate (accrued) and lock rows, which are these two ops one send each.
+        """
+        return "0x" + (
+            self.rail(nonce)
+            + bytes([SETRATE])
+            + RAIL_RATE_BATCHED.to_bytes(11, "big")
+            + bytes([LOCK])
+            + RAIL_LOCK.to_bytes(16, "big")
+        ).hex()
+
+    def terminate_script(self, nonce: int) -> str:
+        """OperatorLibrary.terminateRail, which the operator's own identity derives the rail for."""
+        return "0x" + (self.rail(nonce) + bytes([TERMINATERAIL])).hex()
+
+    def terminate_by_script(self, nonce: int) -> str:
+        """OperatorLibrary.terminateRailBy, the payer's exit, which names the operator instead."""
+        return "0x" + (self.rail(nonce) + bytes([TERMINATERAILBY]) + bytes.fromhex(self.operator[2:])).hex()
 
     def authorize_script(self) -> str:
         """The script op, granting every permission bit the scope it runs under allows."""
@@ -452,19 +497,6 @@ class Runner:
                 ballast.slot(int(self.alice, 16), int(self.token, 16)).to_bytes(32, "big"),
                 bytes([EXTSLOAD]),
                 ballast.slot(int(self.carol, 16), int(self.token, 16)).to_bytes(32, "big"),
-            )
-        ).hex()
-
-    def lock_script(self) -> str:
-        """SETRAIL reaches the rail the preceding script created, which LOCK then draws on."""
-        return "0x" + b"".join(
-            (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
-                bytes([LOCK]),
-                RAIL_LOCK.to_bytes(16, "big"),
             )
         ).hex()
 
@@ -499,10 +531,7 @@ class Runner:
         """The three rate ops against the rail SETRAIL names, each settling at the same block."""
         return "0x" + b"".join(
             (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                self.rail(SCRIPT_RAIL_NONCE),
                 bytes([INCREASERATE]),
                 RAIL_RATE.to_bytes(11, "big"),
                 bytes([DECREASERATE]),
@@ -516,10 +545,7 @@ class Runner:
         """Every lockup op, ordered so the lockup never runs dry before DISBURSEALL empties it."""
         return "0x" + b"".join(
             (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                self.rail(SCRIPT_RAIL_NONCE),
                 bytes([SETAVAILABLE]),
                 RAIL_AVAILABLE.to_bytes(16, "big"),
                 bytes([DISBURSE]),
@@ -534,10 +560,7 @@ class Runner:
         """PAY is the one rail op that draws on the payer's balance instead of the lockup."""
         return "0x" + b"".join(
             (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                SCRIPT_RAIL_NONCE.to_bytes(8, "big"),
+                self.rail(SCRIPT_RAIL_NONCE),
                 bytes([PAY]),
                 RAIL_PAY.to_bytes(16, "big"),
             )
@@ -596,18 +619,6 @@ class Runner:
             )
         ).hex()
 
-    def terminate_callback_script(self) -> str:
-        """Today's paradigm: the terminate's own settle is what reaches the callback."""
-        return "0x" + b"".join(
-            (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                IMPLICIT_RAIL_NONCE.to_bytes(8, "big"),
-                bytes([TERMINATERAIL]),
-            )
-        ).hex()
-
     def settle_terminate_callback_script(self) -> str:
         """The paradigm without a mandatory callback: SETTLERAIL settles explicitly, so the
         terminate's settle covers no blocks and returns before it reads FLAG_CALLBACK.
@@ -617,10 +628,7 @@ class Runner:
         """
         return "0x" + b"".join(
             (
-                bytes([SETRAIL]),
-                bytes.fromhex(self.alice[2:]),
-                bytes.fromhex(self.bob[2:]),
-                BATCHED_RAIL_NONCE.to_bytes(8, "big"),
+                self.rail(BATCHED_RAIL_NONCE),
                 bytes([SETTLERAIL]),
                 bytes.fromhex(self.alice[2:]),
                 bytes.fromhex(self.bob[2:]),
@@ -645,7 +653,6 @@ class Runner:
     def sequences(self) -> dict[str, list[dict[str, Any]]]:
         """Ordered operations per scenario; each step's predecessors are its prerequisites."""
         rail = [self.alice, self.bob, str(RAIL_NONCE), str(NATIVE_TOKEN)]
-        callback_rail = [self.alice, self.bob, str(CALLBACK_RAIL_NONCE), str(NATIVE_TOKEN)]
         auction_bite = [self.token, str(AUCTION_BITE), str(AUCTION_OFFER)]
         return {
             "auction": [
@@ -716,38 +723,40 @@ class Runner:
                 {"name": "authorize(operator, CREATE_RAIL | TERMINATE_RAIL)", "sender": self.alice,
                  "signature": "authorize(address,uint256)",
                  "arguments": [self.operator, str(CREATE_RAIL_PERMISSION | TERMINATE_RAIL_PERMISSION)]},
-                {"name": "createRail", "sender": self.operator,
-                 "signature": "createRail(address,address,uint64,uint256)", "arguments": rail},
+                {"name": "executeScript/createRail", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.create_rail_script(RAIL_NONCE)]},
                 {"name": "deposit (native)", "sender": self.alice,
                  "signature": "deposit()", "value": RAIL_DEPOSIT},
-                {"name": "modifyRate", "sender": self.operator,
-                 "signature": "modifyRate(address,address,uint64,uint256,uint88)",
-                 "arguments": rail + [str(RAIL_RATE)]},
+                {"name": "executeScript/modifyRate", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.rate_script(RAIL_NONCE, RAIL_RATE)]},
                 {"name": "settleRail", "sender": self.operator,
                  "signature": "settleRail(address,address,address,uint64,uint256)",
                  "arguments": [self.operator] + rail},
                 # repricing an accruing rail credits the recipient; the row above, from rate zero, cannot
-                {"name": "modifyRate (accrued)", "sender": self.operator,
-                 "signature": "modifyRate(address,address,uint64,uint256,uint88)",
-                 "arguments": rail + [str(RAIL_RATE_REPRICED)]},
-                {"name": "lock", "sender": self.operator,
-                 "signature": "lock(address,address,uint64,uint256,uint256)",
-                 "arguments": rail + [str(RAIL_LOCK)]},
-                {"name": "disburse", "sender": self.operator,
-                 "signature": "disburse(address,address,uint64,uint256,uint128)",
-                 "arguments": rail + [str(RAIL_DISBURSE)]},
-                {"name": "unlock", "sender": self.operator,
-                 "signature": "unlock(address,address,uint64,uint256,uint256)",
-                 "arguments": rail + [str(RAIL_UNLOCK_PARTIAL)]},
+                {"name": "executeScript/modifyRate (accrued)", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.rate_script(RAIL_NONCE, RAIL_RATE_REPRICED)]},
+                {"name": "executeScript/lock", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.amount_script(RAIL_NONCE, LOCK, RAIL_LOCK)]},
+                {"name": "executeScript/disburse", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.amount_script(RAIL_NONCE, DISBURSE, RAIL_DISBURSE)]},
+                {"name": "executeScript/unlock", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.amount_script(RAIL_NONCE, UNLOCK, RAIL_UNLOCK_PARTIAL)]},
+                # what an operator actually sends: the modifyRate (accrued) and lock rows batched
+                {"name": "executeScript/rateAndLockup", "sender": self.operator,
+                 "signature": "executeScript(bytes)",
+                 "arguments": [self.rate_and_lockup_script(RAIL_NONCE)]},
                 # only the payer forfeits a lockup: any other terminator settles to the current
                 # epoch, so it owes nothing and the credit never happens
-                {"name": "terminateRail (by payer)", "sender": self.alice,
-                 "signature": "terminateRail(address,address,address,uint64,uint256)",
-                 "arguments": [self.operator] + rail},
-                {"name": "executeScript/createRail", "sender": self.operator,
-                 "signature": "executeScript(bytes)", "arguments": [self.create_rail_script()]},
-                {"name": "executeScript/lock", "sender": self.operator,
-                 "signature": "executeScript(bytes)", "arguments": [self.lock_script()]},
+                {"name": "executeScript/terminateRailBy", "sender": self.alice,
+                 "signature": "executeScript(bytes)", "arguments": [self.terminate_by_script(RAIL_NONCE)]},
+                # the row above ends that rail, so the grouped scripts below open one of their own
+                {"name": "executeScript/createRail (script rail)", "sender": self.operator,
+                 "signature": "executeScript(bytes)", "arguments": [self.create_rail_script(SCRIPT_RAIL_NONCE)]},
                 {"name": "depositTo (native)", "sender": self.alice,
                  "signature": "depositTo(address)", "arguments": [self.bob], "value": RAIL_DEPOSIT},
                 {"name": "withdraw (native)", "sender": self.alice,
@@ -768,26 +777,22 @@ class Runner:
                 {"name": "authorize(callback, CREATE_RAIL)", "sender": self.alice,
                  "signature": "authorize(address,uint256)",
                  "arguments": [self.callback_operator, str(CREATE_RAIL_PERMISSION)]},
-                {"name": "createRail (callback)", "sender": self.operator,
-                 **self.perform("createRail(address,address,uint64,uint256)", *callback_rail)},
+                {"name": "executeScript/createRail (callback)", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.create_rail_script(CALLBACK_RAIL_NONCE))},
                 # settling one block at rate zero: the cheapest call that reaches the callback
-                {"name": "modifyRate (callback)", "sender": self.operator,
-                 **self.perform(
-                     "modifyRate(address,address,uint64,uint256,uint88)", *callback_rail, str(RAIL_RATE)
-                 )},
+                {"name": "executeScript/modifyRate (callback)", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.rate_script(CALLBACK_RAIL_NONCE, RAIL_RATE))},
                 # last: the operator terminates, so FLAG_CALLBACK survives and the settle calls back.
                 # The callback returns no script, which prices the callback rather than its ops
-                {"name": "terminateRail (callback)", "sender": self.operator,
-                 **self.perform(
-                     "terminateRail(address,address,address,uint64,uint256)",
-                     self.callback_operator, *callback_rail,
-                 )},
+                {"name": "executeScript/terminateRail (callback)", "sender": self.operator,
+                 **self.perform("executeScript(bytes)", self.terminate_script(CALLBACK_RAIL_NONCE))},
                 # the paradigm comparison: both settle once and both go through executeScript,
                 # so the rows differ only in whether the callback is implicit or batched
                 {"name": "executeScript/createCallbackRails", "sender": self.operator,
                  **self.perform("executeScript(bytes)", self.callback_rails_script())},
+                # today's paradigm: the terminate's own settle is what reaches the callback
                 {"name": "executeScript/terminateCallback", "sender": self.operator,
-                 **self.perform("executeScript(bytes)", self.terminate_callback_script())},
+                 **self.perform("executeScript(bytes)", self.terminate_script(IMPLICIT_RAIL_NONCE))},
                 {"name": "executeScript/settleTerminateCallback", "sender": self.operator,
                  **self.perform("executeScript(bytes)", self.settle_terminate_callback_script())},
             ],

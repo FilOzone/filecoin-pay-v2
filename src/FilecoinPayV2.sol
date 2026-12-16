@@ -294,13 +294,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
-    function lock(address from, address recipient, uint64 nonce, uint256 token, uint256 amount)
-        external
-        validToken(token)
-    {
-        _lockup(from, recipient, nonce, token, amount, true);
-    }
-
     /// @param add moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool add) internal {
         if (add) {
@@ -315,27 +308,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
             // TODO(doc): defined error instead of stdErr.arithmeticError
             stream.state.available -= amount;
         }
-    }
-
-    function unlock(address from, address recipient, uint64 nonce, uint256 token, uint256 amount)
-        external
-        validToken(token)
-    {
-        _lockup(from, recipient, nonce, token, amount, false);
-    }
-
-    function _lockup(address from, address recipient, uint64 nonce, uint256 token, uint256 amount, bool add) internal {
-        _lockup(
-            _existingRail(msg.sender, from, recipient, token, nonce), users[from].accounts[token], uint128(amount), add
-        );
-    }
-
-    function terminateRail(address operator, address from, address recipient, uint64 nonce, uint256 token)
-        external
-        validToken(token)
-    {
-        require(msg.sender == operator || msg.sender == from, Unauthorized(from, msg.sender));
-        _terminateRail(operator, from, recipient, nonce, token, msg.sender);
     }
 
     event RailTerminated(RailId indexed railId, address terminator);
@@ -395,16 +367,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
 
     error Behind();
 
-    function modifyRate(address from, address recipient, uint64 nonce, uint256 token, uint88 rate)
-        external
-        validToken(token)
-    {
-        Account storage account = users[from].accounts[token];
-        (Stream storage stream, uint88 previousRate, uint40 epoch, uint128 available) =
-            _settleForRate(account, msg.sender, from, recipient, nonce, token);
-        _setRate(stream, account, previousRate, epoch, available, rate);
-    }
-
     /// @dev settling first is what lets the new rate apply from this block on
     function _settleForRate(
         Account storage account,
@@ -454,13 +416,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         });
     }
 
-    function disburse(address from, address recipient, uint64 nonce, uint256 token, uint128 amount)
-        external
-        validToken(token)
-    {
-        _disburse(msg.sender.deriveRail(from, recipient, token, nonce), msg.sender, from, recipient, token, amount);
-    }
-
     function _disburse(
         Stream storage stream,
         address operator,
@@ -495,15 +450,6 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         RailId railId,
         uint64 nonce
     );
-
-    /// @inheritdoc IFilecoinPayV2
-    function createRail(address from, address recipient, uint64 nonce, uint256 token)
-        external
-        validToken(token)
-        returns (RailId railId)
-    {
-        return _createRail(msg.sender, from, recipient, nonce, token);
-    }
 
     function _createRail(address operator, address from, address recipient, uint64 nonce, uint256 token)
         internal
@@ -541,6 +487,16 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         stream = operator.deriveRail(from, recipient, token, nonce);
         // TODO(perf): this duplicates the read of stream.state
         require(stream.exists(), RailNotCreated());
+    }
+
+    /// @dev this function assumes memory is zeroed which is only guaranteed at the start of execution
+    function _start(Permissions scope) private view returns (Auth memory auth) {
+        assembly ("memory-safe") {
+            auth := mload(0x40)
+            mstore(0x40, add(auth, 0xc0))
+            mstore(auth, caller())
+            mstore(add(auth, 0x20), scope)
+        }
     }
 
     function _duplicate(Auth memory auth) internal pure returns (Auth memory next) {
@@ -650,41 +606,21 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
-    function executeScript(bytes calldata script) external payable returns (bytes32[] memory) {
+    function _execute(Auth memory auth, bytes calldata script) private {
         if (msg.value > 0) {
             deposit();
         }
         (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(
-            Auth({
-                authenticated: msg.sender, permissions: ALL, from: address(0), recipient: address(0), nonce: 0, token: 0
-            }),
-            curr,
-            end,
-            curr
-        );
+        (, uint256 out) = _dispatch(auth, curr, end, curr);
         scriptReturn(curr, out);
     }
 
+    function executeScript(bytes calldata script) external payable returns (bytes32[] memory) {
+        _execute(_start(ALL), script);
+    }
+
     function executeScript(Permissions scope, bytes calldata script) external payable returns (bytes32[] memory) {
-        if (msg.value > 0) {
-            deposit();
-        }
-        (uint256 curr, uint256 end) = script.calldataIter();
-        (, uint256 out) = _dispatch(
-            Auth({
-                authenticated: msg.sender,
-                permissions: scope,
-                from: address(0),
-                recipient: address(0),
-                nonce: 0,
-                token: 0
-            }),
-            curr,
-            end,
-            curr
-        );
-        scriptReturn(curr, out);
+        _execute(_start(scope), script);
     }
 
     error Truncated();

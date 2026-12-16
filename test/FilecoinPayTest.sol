@@ -10,9 +10,12 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 import {Auction} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {IWFIL} from "../src/interfaces/IWFIL.sol";
+import {RailId, RailIdLibrary, Stream} from "../src/lib/RailId.sol";
 
 contract FilecoinPayTest is MockFVMTest {
     using LibRLP for address;
+    using RailIdLibrary for address;
+    using RailIdLibrary for Stream;
 
     FilecoinPayV2 internal payments;
     Auction internal auction;
@@ -26,7 +29,8 @@ contract FilecoinPayTest is MockFVMTest {
     address internal alice;
     address internal bob;
 
-    uint256 internal constant NATIVE_TOKEN = 0;
+    address internal constant NATIVE_TOKEN = address(0);
+    uint256 internal constant NATIVE_TOKEN_ID = 0;
 
     function setUp() public virtual override {
         super.setUp();
