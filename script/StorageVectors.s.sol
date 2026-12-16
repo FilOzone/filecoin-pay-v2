@@ -43,8 +43,8 @@ contract StorageVectors is Script {
     address private constant DAVE = 0xDA7edA7eDa7eDa7edA7EDA7EDa7EDa7EdA7EDa7E;
     address private constant TOKEN = 0x1111111111111111111111111111111111111111;
     address private constant OPERATOR = 0x2222222222222222222222222222222222222222;
-    uint256 private constant NATIVE_TOKEN = 0;
-    address private constant NATIVE = address(0);
+    address private constant NATIVE_TOKEN = address(0);
+    uint256 private constant NATIVE_TOKEN_ID = 0;
     uint256 private constant TOKEN_ID = uint256(uint160(TOKEN));
     /// @dev FilecoinPayV2.users
     uint256 private constant USERS_SLOT = 0;
@@ -107,13 +107,13 @@ contract StorageVectors is Script {
 
         vm.roll(1030);
         payments.executeScript(newScript().createRail(ALICE, CAROL, 3).build());
-        payments.modifyRate(ALICE, CAROL, 3, NATIVE, 7e12);
-        payments.lock(ALICE, CAROL, 3, NATIVE, 0.5e18);
+        payments.modifyRate(ALICE, CAROL, 3, NATIVE_TOKEN, 7e12);
+        payments.lock(ALICE, CAROL, 3, NATIVE_TOKEN, 0.5e18);
 
         vm.roll(1040);
         payments.settleRail(OPERATOR, ALICE, BOB, 1, TOKEN_ID);
         vm.roll(1050);
-        payments.settleRail(OPERATOR, ALICE, CAROL, 3, NATIVE_TOKEN);
+        payments.settleRail(OPERATOR, ALICE, CAROL, 3, NATIVE_TOKEN_ID);
         vm.stopPrank();
 
         // DAVE drains past his balance: nothing settles his rail, so no other account moves
@@ -151,11 +151,11 @@ contract StorageVectors is Script {
         _user(CAROL);
         _user(DAVE);
 
-        _account(ALICE, NATIVE_TOKEN);
+        _account(ALICE, NATIVE_TOKEN_ID);
         _account(ALICE, TOKEN_ID);
-        _account(BOB, NATIVE_TOKEN);
+        _account(BOB, NATIVE_TOKEN_ID);
         _account(BOB, TOKEN_ID);
-        _account(CAROL, NATIVE_TOKEN);
+        _account(CAROL, NATIVE_TOKEN_ID);
         _account(DAVE, TOKEN_ID);
 
         _permissions(ALICE, OPERATOR);
@@ -164,7 +164,7 @@ contract StorageVectors is Script {
 
         _rail(OPERATOR, ALICE, TOKEN_ID, BOB, 1);
         _rail(OPERATOR, ALICE, TOKEN_ID, BOB, FLAG_CALLBACK | 2);
-        _rail(OPERATOR, ALICE, NATIVE_TOKEN, CAROL, 3);
+        _rail(OPERATOR, ALICE, NATIVE_TOKEN_ID, CAROL, 3);
 
         _packedCheckpoint(type(uint128).max, type(uint88).max, type(uint40).max);
         _packedCheckpoint(COUNTING_U128, COUNTING_U88, COUNTING_U40);

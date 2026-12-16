@@ -27,7 +27,7 @@ contract FeeTest is FilecoinPayTest {
     }
 
     function fund(uint256 token, uint256 amount) private {
-        if (token == NATIVE_TOKEN) {
+        if (token == NATIVE_TOKEN_ID) {
             vm.deal(alice, amount);
             vm.prank(alice);
             payments.deposit{value: amount}();
@@ -67,8 +67,8 @@ contract FeeTest is FilecoinPayTest {
     }
 
     function testNativeFee() public {
-        assertEq(streamOnce(NATIVE_TOKEN, 0, RAGGED), 199, "native FIL pays 2% of 9999, floored");
-        assertEq(streamOnce(NATIVE_TOKEN, 1, SUB_FEE), 0, "2% of 49 floors away");
+        assertEq(streamOnce(NATIVE_TOKEN_ID, 0, RAGGED), 199, "native FIL pays 2% of 9999, floored");
+        assertEq(streamOnce(NATIVE_TOKEN_ID, 1, SUB_FEE), 0, "2% of 49 floors away");
     }
 
     function testWFILFee() public {

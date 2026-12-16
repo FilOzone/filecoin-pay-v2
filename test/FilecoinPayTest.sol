@@ -29,8 +29,8 @@ contract FilecoinPayTest is MockFVMTest {
     address internal alice;
     address internal bob;
 
-    uint256 internal constant NATIVE_TOKEN = 0;
-    address internal constant NATIVE = address(0);
+    address internal constant NATIVE_TOKEN = address(0);
+    uint256 internal constant NATIVE_TOKEN_ID = 0;
 
     function setUp() public virtual override {
         super.setUp();

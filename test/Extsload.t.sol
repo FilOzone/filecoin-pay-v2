@@ -32,7 +32,7 @@ contract ExtsloadTest is FilecoinPayTest {
     }
 
     function testExtsloadOp() public {
-        bytes32 slot = _accountSlot(ALICE, NATIVE_TOKEN);
+        bytes32 slot = _accountSlot(ALICE, NATIVE_TOKEN_ID);
         vm.prank(ALICE);
         bytes32[] memory words = payments.executeScript{value: 100}(abi.encodePacked(uint8(EXTSLOAD), slot));
         assertEq(words.length, 1);
@@ -66,7 +66,7 @@ contract ExtsloadTest is FilecoinPayTest {
 
     /// @dev an unset slot reads as a word of zeroes rather than reverting
     function testExtsloadEmptySlot() public {
-        bytes32 slot = _accountSlot(BOB, NATIVE_TOKEN);
+        bytes32 slot = _accountSlot(BOB, NATIVE_TOKEN_ID);
         vm.prank(ALICE);
         bytes32[] memory words = payments.executeScript(abi.encodePacked(uint8(EXTSLOAD), slot));
         assertEq(words.length, 1);
@@ -82,7 +82,7 @@ contract ExtsloadTest is FilecoinPayTest {
     /// @dev PUSH dispatches a frame of its own, so reads from inside one still reach the caller's
     /// results, in the order the script ran them
     function testExtsloadAcrossFrames() public {
-        bytes32 alice = _accountSlot(ALICE, NATIVE_TOKEN);
+        bytes32 alice = _accountSlot(ALICE, NATIVE_TOKEN_ID);
         bytes32 bob = _accountSlot(BOB, tokenKey);
         vm.prank(ALICE);
         bytes32[] memory words = payments.executeScript{value: 100}(
