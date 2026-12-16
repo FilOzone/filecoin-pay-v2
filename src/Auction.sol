@@ -72,13 +72,12 @@ contract Auction {
         bool success1;
         assembly ("memory-safe") {
             // preimage [16,84): selector(4) token(20) amount(32)
-            // offsets strictly decrease, so each store overwrites the zero padding of the previous one
             mstore(52, wrapped)
             mstore(20, wfil)
             mstore(0, 0xf3fef3a3000000000000000000000000)
             success1 := call(gas(), payments, 0, 16, 68, 0, 0)
-            // the amount reached into the free memory pointer's own padding
-            mstore(52, 0)
+            // don't need to restore fmp since no more allocations
+            // mstore(52, 0)
         }
         // read after the withdraw, so stray WFIL the auction already held unwraps with it
         uint256 held = WFIL.balanceOf(address(this));
