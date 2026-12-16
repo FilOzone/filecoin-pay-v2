@@ -11,12 +11,9 @@ import {MockERC20} from "./mocks/MockERC20.sol";
 import {Auction} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {IWFIL} from "../src/interfaces/IWFIL.sol";
-import {RailId, RailIdLibrary, Stream} from "../src/lib/RailId.sol";
 
 contract FilecoinPayTest is MockFVMTest {
     using LibRLP for address;
-    using RailIdLibrary for address;
-    using RailIdLibrary for Stream;
 
     FilecoinPayV2 internal payments;
     Auction internal auction;

@@ -7,11 +7,10 @@ import {stdError} from "forge-std/StdError.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {DEPOSIT, POP, PUSH, SETTOKEN, SUDO, newScript} from "../src/lib/Script.sol";
-import {ALL, NONE, Permissions, TRANSFER, WITHDRAW} from "../src/lib/Permissions.sol";
+import {ALL, Permissions, TRANSFER, WITHDRAW} from "../src/lib/Permissions.sol";
 import {UserLibrary} from "../src/lib/User.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
-import {MockERC20} from "./mocks/MockERC20.sol";
 
 contract AuthTest is FilecoinPayTest {
     using UserLibrary for FilecoinPayV2;
