@@ -1,7 +1,6 @@
 {
   "name": "@filoz/filecoin-pay-v2",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "TypeScript client for Filecoin Pay v2",
   "repository": {
     "type": "git",
@@ -37,6 +36,9 @@
     "src",
     "dist/src"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run --dir test",
