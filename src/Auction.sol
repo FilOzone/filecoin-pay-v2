@@ -66,16 +66,15 @@ contract Auction {
     error TransferFailed();
 
     function unwrap() external payable {
-        (bool success,) = address(PAYMENTS)
+        (bool success1,) = address(PAYMENTS)
             .call(
                 abi.encodeCall(
                     PAYMENTS.withdraw,
                     (address(WFIL), PAYMENTS.balanceOf(address(this), uint256(uint160(address(WFIL)))))
                 )
             );
-        require(success, TransferFailed());
-        (success,) = address(WFIL).call(abi.encodeCall(WFIL.withdraw, (WFIL.balanceOf(address(this)))));
-        require(success, TransferFailed());
+        (bool success2,) = address(WFIL).call(abi.encodeCall(WFIL.withdraw, (WFIL.balanceOf(address(this)))));
+        require(success1 && success2, TransferFailed());
     }
 
     function burn() external payable {
