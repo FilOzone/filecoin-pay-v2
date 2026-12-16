@@ -26,7 +26,7 @@ function rail(from: Address, recipient: Address, nonce: bigint): string {
   return `rail from ${from} to ${recipient} with nonce ${nonce}${breakdown}`
 }
 
-const LESS_FEE = "less Filecoin Pay's fee"
+const MINUS_FEE = "minus Filecoin Pay's fee"
 
 // Amounts and rates reach the templates already formatted.
 type Args<N extends OpName> = Extract<DecodedOp, { op: N }>['args']
@@ -35,18 +35,18 @@ type Shown<T> = { [K in keyof T]: K extends 'amount' | 'rate' ? string : T[K] }
 const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   pop: () => 'Close the current block.',
   push: () =>
-    'Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).',
+    'Open a block. Changes to the current account, permissions, selected token and selected rail made inside it end at the matching pop; transfers and other state changes stay.',
   reset: () =>
     'Restore the current account, permissions, selected token, and selected rail to what they were when the current block started.',
   sudo: ({ who }) =>
-    `Act as ${who}, using the permissions it granted to the current account, up to those the script holds.`,
+    `Act as ${who}, using the permissions ${who} granted to the current account, limited to those the script holds.`,
   setToken: ({ token }) => (token === NATIVE_TOKEN ? 'Select native FIL.' : `Select token ${token}.`),
   authorize: ({ operator, permissions }) =>
-    `Set the permissions of ${operator} over the current account to ${permissionNames(permissions)}, up to those the script holds.`,
+    `Set the permissions of ${operator} over the current account to ${permissionNames(permissions)}, limited to those the script holds.`,
   setRail: ({ from, recipient, nonce }) =>
     `Select the ${rail(from, recipient, nonce)} for the rail operations that follow.`,
   createRail: ({ from, recipient, nonce }) =>
-    `Create the ${rail(from, recipient, nonce)} and select it, with the current account as operator, on the selected token.`,
+    `Create the ${rail(from, recipient, nonce)} on the selected token, with the current account as operator, and select it.`,
   settleRail: ({ from, recipient, nonce, operator }) =>
     `Settle the ${rail(from, recipient, nonce)} on the selected token, with ${operator} as operator.`,
   withdraw: ({ amount }) =>
@@ -60,51 +60,52 @@ const descriptions: { [N in OpName]: (args: Shown<Args<N>>) => string } = {
   transfer: ({ recipient, amount }) =>
     `Transfer ${amount} of the selected token from the current account's balance to the balance of ${recipient}.`,
   transferFrom: ({ recipient, amount, owner }) =>
-    `Transfer ${amount} of the selected token from the balance of ${owner} to the balance of ${recipient}, with the current account spending as an operator or through an allowance.`,
+    `Transfer ${amount} of the selected token from the balance of ${owner} to the balance of ${recipient}, with the current account acting as an operator or using an allowance.`,
   transferAll: ({ recipient }) =>
     `Transfer the current account's entire spendable balance of the selected token to the balance of ${recipient}.`,
   increaseRate: ({ rate }) => `Increase the selected rail's rate by ${rate} per epoch.`,
   decreaseRate: ({ rate }) => `Decrease the selected rail's rate by ${rate} per epoch.`,
   setRate: ({ rate }) => `Set the selected rail's rate to ${rate} per epoch.`,
-  disburseAll: () => `Pay out the selected rail's entire lockup to its recipient, ${LESS_FEE}.`,
-  disburse: ({ amount }) => `Pay out ${amount} of the selected rail's lockup to its recipient, ${LESS_FEE}.`,
-  pay: ({ amount }) => `Pay ${amount} from the payer's balance to the selected rail's recipient, ${LESS_FEE}.`,
+  disburseAll: () => `Pay out the selected rail's entire lockup to its recipient, ${MINUS_FEE}.`,
+  disburse: ({ amount }) => `Pay out ${amount} of the selected rail's lockup to its recipient, ${MINUS_FEE}.`,
+  pay: ({ amount }) => `Pay ${amount} from the payer's balance to the selected rail's recipient, ${MINUS_FEE}.`,
   lock: ({ amount }) => `Move ${amount} from the payer's balance into the selected rail's lockup.`,
   unlock: ({ amount }) => `Move ${amount} from the selected rail's lockup back to the payer's balance.`,
   setAvailable: ({ amount }) => `Lock or unlock funds so the selected rail's lockup becomes exactly ${amount}.`,
   terminateRail: () =>
-    `Terminate the selected rail, acting as its operator; any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup, up to the whole lockup, ${LESS_FEE}, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.`,
+    `Terminate the selected rail, acting as its operator. Any debt the rail accrued after the payer's balance ran out is paid to its recipient from the lockup (up to the whole lockup), ${MINUS_FEE}, and the rest returns to the payer. If the operator is also the payer, the whole lockup is paid to the recipient.`,
   terminateRailBy: ({ operator }) =>
-    `Terminate the rail paid by the current account on the selected token, using the selected recipient and nonce, with ${operator} as its operator; the rail's entire remaining lockup is paid to its recipient, ${LESS_FEE}, even if nothing is owed. Unless the operator is the current account, the final settlement skips the operator's callback.`,
-  extsload: ({ slot }) => `Read the storage word at ${slot} and append it to the words executeScript returns.`,
+    `Terminate the rail paid by the current account on the selected token, using the selected rail's recipient and nonce, with ${operator} as its operator. The rail's entire remaining lockup is paid to its recipient, ${MINUS_FEE}, even if nothing is owed. Unless the operator is the current account, the final settlement skips the operator's callback.`,
+  extsload: ({ slot }) => `Read the storage word at ${slot} and append it to the words that executeScript returns.`,
 }
 
 /**
  * Describes a script in plain English, one sentence per op.
  *
  * Each sentence describes its op on its own: it says "the current account",
- * "the selected token" and "the selected rail" without resolving them. Only
- * the selected token is tracked, through `setToken`, `push`, `pop` and
- * `reset`, to hand it to `formatAmount`.
+ * "the selected token" and "the selected rail" without saying which account,
+ * token or rail they refer to. Only the selected token is tracked (through
+ * `setToken`, `push`, `pop` and `reset`), so it can be passed to
+ * `formatAmount`.
  *
- * A `pop` outside any block ends the script. The ops after it are marked as
- * not run and still described, with raw amounts: they are not passed to
- * `formatAmount`. The result has one entry per decoded op.
+ * A `pop` outside any block ends the script. The ops after it are still
+ * described, but marked as not run, and their amounts stay raw (they are not
+ * passed to `formatAmount`). The result has one entry per decoded op.
  *
  * A `deposit` or `depositTo` that runs on native FIL is described as
  * reverting.
  *
  * The script is described as `executeScript` runs it, starting on native FIL.
- * A script an operator returns from its settlement callback starts on the
- * rail's token, so the token passed to `formatAmount` and the native-FIL
- * deposit note do not apply to it.
+ * A script that an operator returns from its settlement callback starts on
+ * the rail's token instead, so the token passed to `formatAmount` and the
+ * native-FIL deposit note do not apply to it.
  *
  * @param script - The script bytes, as built by `createScript`.
  * @param options.formatAmount - Formats every amount and rate operand. `token` is the token selected
- * when the op runs, checksummed, or `NATIVE_TOKEN` for native FIL: compare it with viem's
+ * when the op runs (checksummed), or `NATIVE_TOKEN` for native FIL. Compare it with viem's
  * `isAddressEqual`, not `===`. Defaults to the raw integer.
  * @returns One sentence per decoded op, in script order. An empty script gives `[]`.
- * @throws A {@link ScriptError} where `decodeScript` does.
+ * @throws A {@link ScriptError}, in the same cases as `decodeScript`.
  *
  * @example
  * ```ts
