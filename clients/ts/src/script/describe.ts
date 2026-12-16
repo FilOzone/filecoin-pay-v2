@@ -26,8 +26,7 @@ function rail(from: Address, recipient: Address, nonce: bigint): string {
   return `rail from ${from} to ${recipient} with nonce ${nonce}${breakdown}`
 }
 
-// _creditWithFee: amount / 50 on FIL, WFIL and USDFC, else amount / 25, rounded down.
-const LESS_FEE = "less Filecoin Pay's fee (2% on FIL, WFIL and USDFC, 4% on other tokens)"
+const LESS_FEE = "less Filecoin Pay's fee"
 
 // Amounts and rates reach the templates already formatted.
 type Args<N extends OpName> = Extract<DecodedOp, { op: N }>['args']

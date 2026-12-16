@@ -141,7 +141,7 @@ The layout follows `src/lib/User.sol` and `src/lib/RailId.sol`. The tests check 
 
 A rail's `incomingRate` is what the payer is charged per epoch. The contract takes a fee from each
 payment, so the recipient receives less than the rate.
-The fee is 2% on FIL, WFIL and USDFC and 4% on other tokens, rounded down.
+The fee is set by `_creditWithFee` in [`src/FilecoinPayV2.sol`](../../src/FilecoinPayV2.sol).
 
 Which balance to read:
 
@@ -156,7 +156,6 @@ Which balance to read:
 `readCheckpoint`, `readPermissions`, `readRail` and `readAccountState` each use one `eth_getStorageAt`.
 `readSlots` and `readAccountStates` read several slots at one block with one `eth_call` to `executeScript`, a script of one `extsload` op per slot.
 Any number of slots goes out as one request.
-They need no Multicall3, and work with a client that has no account.
 
 Reads that must be consistent with each other take the same `blockNumber`. A `blockNumber` that lands
 on a Filecoin null round makes the read fail on Lotus-based nodes; the default, the latest block, is
@@ -195,8 +194,9 @@ const canCreateRails = hasPermissions(hexToBigInt(permissionsWord), Permissions.
 A rail's lockup is the `available` field of its state: funds locked from the payer. On a rail created
 with `FLAG_CALLBACK` it also holds the settled amounts the operator has not disbursed yet.
 
-`extsloadCall` gives one slot read as a plain call to the contract's `extsload`, to mix into your own `multicall` next to calls to other contracts.
-For Filecoin Pay slots alone, `readSlots` costs less gas:
+`extsloadCall` returns a single storage slot read as a regular call to the contract's `extsload`.
+To read only Filecoin Pay slots, `readSlots` costs less gas.
+You can include `extsloadCall` in your own `multicall`, next to calls to other contracts:
 
 ```ts
 const [payerWord, walletBalance] = await multicall(client, {
