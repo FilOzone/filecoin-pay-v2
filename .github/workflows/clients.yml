@@ -58,7 +58,34 @@ jobs:
           cache: true
 
       - name: Generate ABI
-        run: node clients/ts/scripts/generate-abi.mjs
+        run: make -B abi
 
       - name: Check ABI
-        run: git diff --exit-code -- clients/ts/src/abi
+        run: git diff --exit-code -- clients/ts/src/abi clients/go/payabi
+
+  go:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: clients/go
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: clients/go/go.mod
+          cache-dependency-path: clients/go/go.sum
+
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Tidy
+        run: go mod tidy && git diff --exit-code -- go.mod go.sum

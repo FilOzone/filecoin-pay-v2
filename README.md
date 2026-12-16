@@ -18,6 +18,7 @@ It keeps the contract small: Pay holds the money and moves it, and the operator 
 | [`test/`](test) | Foundry tests |
 | [`script/`](script), [`vectors/`](vectors) | scripts that generate test vectors from the contract, and their output |
 | [`clients/ts/`](clients/ts) | TypeScript client to build, decode and describe scripts, and to read state from storage. |
+| [`clients/go/`](clients/go) | Go client to read state from storage, and the contract ABI. |
 | [`benchmarks/`](benchmarks) | Filecoin gas measurements |
 
 ## Build and test
@@ -32,7 +33,7 @@ forge build
 forge test
 ```
 
-The TypeScript client has its own instructions in [`clients/ts/README.md`](clients/ts/README.md).
+The TypeScript and Go clients have their own instructions in [`clients/ts/README.md`](clients/ts/README.md) and [`clients/go/README.md`](clients/go/README.md).
 
 ## Generated files
 
@@ -41,7 +42,7 @@ After changing the contract, regenerate them and commit the result:
 
 ```bash
 make vectors   # vectors/, the test vectors the clients check against
-make abi       # the TypeScript client's copy of the ABI
+make abi       # the TypeScript and Go clients' copies of the ABI
 make gas       # .filecoin-gas-snapshot
 ```
 
