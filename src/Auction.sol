@@ -66,14 +66,29 @@ contract Auction {
     error TransferFailed();
 
     function unwrap() external payable {
-        (bool success1,) = address(PAYMENTS)
-            .call(
-                abi.encodeCall(
-                    PAYMENTS.withdraw,
-                    (address(WFIL), PAYMENTS.balanceOf(address(this), uint256(uint160(address(WFIL)))))
-                )
-            );
-        (bool success2,) = address(WFIL).call(abi.encodeCall(WFIL.withdraw, (WFIL.balanceOf(address(this)))));
+        address payments = address(PAYMENTS);
+        address wfil = address(WFIL);
+        uint256 wrapped = PAYMENTS.balanceOf(address(this), uint256(uint160(wfil)));
+        bool success1;
+        assembly ("memory-safe") {
+            // preimage [16,84): selector(4) token(20) amount(32)
+            // offsets strictly decrease, so each store overwrites the zero padding of the previous one
+            mstore(52, wrapped)
+            mstore(20, wfil)
+            mstore(0, 0xf3fef3a3000000000000000000000000)
+            success1 := call(gas(), payments, 0, 16, 68, 0, 0)
+            // the amount reached into the free memory pointer's own padding
+            mstore(52, 0)
+        }
+        // read after the withdraw, so stray WFIL the auction already held unwraps with it
+        uint256 held = WFIL.balanceOf(address(this));
+        bool success2;
+        assembly ("memory-safe") {
+            // preimage [28,64): selector(4) amount(32)
+            mstore(32, held)
+            mstore(0, 0x2e1a7d4d)
+            success2 := call(gas(), wfil, 0, 28, 36, 0, 0)
+        }
         require(success1 && success2, TransferFailed());
     }
 

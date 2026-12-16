@@ -32,7 +32,6 @@ exclude_lints = [
     "inline-assembly",
     "internal-function-used-once",
     "literal-instead-of-constant",
-    "low-level-calls",
     "missing-events-access-control",
     "missing-zero-check",
     "reentrancy-events",
