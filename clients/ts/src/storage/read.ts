@@ -9,10 +9,10 @@ import {
   pad,
   type Transport,
 } from 'viem'
-import { getBlockNumber, getStorageAt, multicall } from 'viem/actions'
+import { getBlockNumber, getStorageAt, simulateContract } from 'viem/actions'
 import { filecoinPayV2 } from '../abi/index.ts'
-import { MULTICALL3_ADDRESS } from '../constants.ts'
 import { StorageError } from '../errors/storage.ts'
+import { createScript } from '../script/builder.ts'
 import {
   type AccountState,
   accountSlot,
@@ -34,11 +34,6 @@ type ReadOptions = {
    * given here makes the read fail on Lotus-based nodes.
    */
   blockNumber?: bigint
-}
-
-type MulticallOptions = {
-  /** The Multicall3 address. Defaults to the client chain's, else `MULTICALL3_ADDRESS`. */
-  multicallAddress?: Address
 }
 
 async function readSlot(client: Client<Transport, Chain | undefined>, options: ReadOptions & { slot: Hex }) {
@@ -208,7 +203,8 @@ export namespace extsloadCall {
  * Creates a call to the contract's `extsload` for one slot. No network call.
  *
  * Use it with viem's `multicall` or `readContract`, to read Filecoin Pay
- * slots next to calls to other contracts.
+ * slots next to calls to other contracts. To read only Filecoin Pay slots,
+ * {@link readSlots} costs less gas.
  *
  * @param options - {@link extsloadCall.OptionsType}
  * @returns The call parameters {@link extsloadCall.OutputType}. The call returns the 32-byte word.
@@ -239,28 +235,27 @@ export function extsloadCall(options: extsloadCall.OptionsType): extsloadCall.Ou
 }
 
 export namespace readSlots {
-  export type OptionsType = ReadOptions &
-    MulticallOptions & {
-      /** The slots to read, e.g. from `accountSlot`, `permissionsSlot` or `railId`. */
-      slots: readonly Hex[]
-    }
+  export type OptionsType = ReadOptions & {
+    /** The slots to read, e.g. from `accountSlot`, `permissionsSlot` or `railId`. */
+    slots: readonly Hex[]
+  }
 }
 
 /**
- * Reads several storage words from the chain at one block, through Multicall3 and the contract's `extsload`.
+ * Reads several storage words from the chain at one block, with one `eth_call`
+ * to `executeScript` running one `extsload` op per slot.
  *
- * Without `blockNumber`, the latest block number is fetched first and every
- * call is pinned to it; pass one you already hold to skip that extra call. A
- * short list goes out as one request; viem splits a long one into several,
- * all at that block. An empty list makes no request.
- *
- * The Multicall3 address is `multicallAddress` when given, else the one the
- * client's chain defines, else `MULTICALL3_ADDRESS`.
+ * Without `blockNumber`, the latest block number is fetched first and the
+ * call is pinned to it; pass one you already hold to skip that extra call.
+ * Any number of slots goes out as one request. An empty list makes no
+ * request. It needs no Multicall3, and works with a client that has no account.
  *
  * @param client - The client to read with.
  * @param options - {@link readSlots.OptionsType}
  * @returns The 32-byte words, in the order of `slots`.
- * @throws viem's errors for a failed read.
+ * @throws A `ScriptError` before any request if a slot is not 32 bytes of hex. A
+ * {@link StorageError} if the node answers with a different number of words. viem's errors for a
+ * failed read.
  *
  * @example
  * ```ts
@@ -279,22 +274,27 @@ export async function readSlots(
   options: readSlots.OptionsType
 ): Promise<Hex[]> {
   if (options.slots.length === 0) return []
-  return multicall(client, {
-    allowFailure: false,
+  const script = options.slots.reduce((builder, slot) => builder.extsload(slot), createScript()).build()
+  const { result } = await simulateContract(client, {
+    address: options.address,
+    abi: filecoinPayV2,
+    functionName: 'executeScript',
+    args: [script],
     blockNumber: await pinBlock(client, options.blockNumber),
-    multicallAddress: options.multicallAddress ?? client.chain?.contracts?.multicall3?.address ?? MULTICALL3_ADDRESS,
-    contracts: options.slots.map((slot) => extsloadCall({ address: options.address, slot })),
   })
+  if (result.length !== options.slots.length) {
+    throw new StorageError(`Expected ${options.slots.length} storage words, got ${result.length}`)
+  }
+  return [...result]
 }
 
 export namespace readAccountStates {
-  export type OptionsType = ReadOptions &
-    MulticallOptions & {
-      /** The accounts' owner. */
-      owner: Address
-      /** The tokens to read the owner's account for. `NATIVE_TOKEN` is native FIL. */
-      tokens: readonly Address[]
-    }
+  export type OptionsType = ReadOptions & {
+    /** The accounts' owner. */
+    owner: Address
+    /** The tokens to read the owner's account for. `NATIVE_TOKEN` is native FIL. */
+    tokens: readonly Address[]
+  }
 }
 
 /**
@@ -302,14 +302,13 @@ export namespace readAccountStates {
  *
  * Without `blockNumber`, the latest block number is fetched once and the
  * read is pinned to it; pass one you already hold to skip that extra call.
- * Needs Multicall3, resolved as `readSlots` does. An empty list makes no
- * request.
+ * An empty list makes no request.
  *
  * @param client - The client to read with.
  * @param options - {@link readAccountStates.OptionsType}
  * @returns One {@link AccountState} per token, in the order of `tokens`.
  * @throws viem's errors for an invalid address or a failed read. A {@link StorageError} if the node
- * returns a word that cannot be unpacked.
+ * answers as {@link readSlots} rejects.
  *
  * @example
  * ```ts
@@ -332,7 +331,6 @@ export async function readAccountStates(
   const blockNumber = await pinBlock(client, options.blockNumber)
   const words = await readSlots(client, {
     address: options.address,
-    multicallAddress: options.multicallAddress,
     blockNumber,
     slots,
   })

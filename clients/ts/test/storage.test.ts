@@ -1,24 +1,23 @@
 import { readFileSync } from 'node:fs'
 import {
   type Address,
-  type Chain,
   createClient,
   custom,
   decodeFunctionData,
+  encodeFunctionData,
   encodeFunctionResult,
   type Hex,
   IntegerOutOfRangeError,
   InvalidAddressError,
   maxUint256,
-  multicall3Abi,
   numberToHex,
 } from 'viem'
 import { multicall, readContract } from 'viem/actions'
-import { filecoin, filecoinCalibration } from 'viem/chains'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { filecoinPayV2 } from '../src/abi/index.ts'
-import { hasPermissions, MULTICALL3_ADDRESS, Permissions } from '../src/constants.ts'
+import { hasPermissions, Permissions } from '../src/constants.ts'
 import { isFilecoinPayError, StorageError } from '../src/errors/index.ts'
+import { createScript, decodeScript } from '../src/script/index.ts'
 import {
   accountSlot,
   accountStateAt,
@@ -72,7 +71,7 @@ const railKey = (rail: RailVector) => ({ ...rail, nonce: BigInt(rail.nonce) })
 const PAY = '0x00000000000000000000000000000000000000fa'
 
 // A client over the vectors' storage that records every request it answers.
-function stubClient(chain?: Chain, storageAnswer?: string) {
+function stubClient(storageAnswer?: string, wordCount?: number) {
   const words = new Map<Hex, Hex>([
     ...vectors.accounts.map(({ slot, word }) => [slot, word] as const),
     ...vectors.permissions.map(({ slot, word }) => [slot, word] as const),
@@ -80,21 +79,23 @@ function stubClient(chain?: Chain, storageAnswer?: string) {
   ])
   const requests: { method: string; params: unknown[] }[] = []
   const client = createClient({
-    chain,
     transport: custom({
       request: async ({ method, params }) => {
         requests.push({ method, params })
         if (method === 'eth_blockNumber') return vectors.block
         if (method === 'eth_getStorageAt') return storageAnswer ?? words.get(params[1])
-        const { args } = decodeFunctionData({ abi: multicall3Abi, data: params[0].data })
-        const calls = args?.[0] as readonly { callData: Hex }[]
+        if (method !== 'eth_call' || params[0].to !== PAY) throw new Error(`unexpected ${method}`)
+        const { functionName, args } = decodeFunctionData({ abi: filecoinPayV2, data: params[0].data })
+        if (functionName !== 'executeScript' || args.length !== 1) throw new Error(`unexpected ${functionName}`)
+        const slots = decodeScript(args[0]).map((op) => {
+          if (op.op !== 'extsload') throw new Error(`unexpected op ${op.op}`)
+          return op.args.slot
+        })
+        const answered = wordCount === undefined ? slots : Array.from({ length: wordCount }, (_, i) => slots[i])
         return encodeFunctionResult({
-          abi: multicall3Abi,
-          functionName: 'aggregate3',
-          result: calls.map(({ callData }) => {
-            const slot = decodeFunctionData({ abi: filecoinPayV2, data: callData }).args?.[0] as Hex
-            return { success: true, returnData: words.get(slot) ?? numberToHex(0, { size: 32 }) }
-          }),
+          abi: filecoinPayV2,
+          functionName: 'executeScript',
+          result: answered.map((slot) => words.get(slot) ?? numberToHex(0, { size: 32 })),
         })
       },
     }),
@@ -252,7 +253,7 @@ describe('readers', () => {
     ['0x0', 0n],
     ['0x1', 1n],
   ])('pad the short answer %s', async (answer, value) => {
-    const { client } = stubClient(undefined, answer)
+    const { client } = stubClient(answer)
     expect(await readCheckpoint(client, { address: PAY, ...account })).toEqual({
       balance: value,
       drainRate: 0n,
@@ -263,7 +264,7 @@ describe('readers', () => {
   })
 
   it.each([`0x${'00'.repeat(33)}`, '0xzzzz'])('reject the answer %s', async (answer) => {
-    const { client } = stubClient(undefined, answer)
+    const { client } = stubClient(answer)
     await expect(readCheckpoint(client, { address: PAY, ...account })).rejects.toThrow(StorageError)
     await expect(readRail(client, { address: PAY, ...railKey(rail) })).rejects.toThrow(StorageError)
     await expect(readPermissions(client, { address: PAY, ...grant })).rejects.toThrow(StorageError)
@@ -302,36 +303,44 @@ describe('readers', () => {
     ])
   })
 
-  it('readSlots returns the words in order from one Multicall3 call', async () => {
-    const { client, requests } = stubClient()
-    const slots = [rail.railId, account.slot, grant.slot]
-    const words = await readSlots(client, { address: PAY, slots, blockNumber: 1055n })
-    expect(words).toEqual([rail.word, account.word, grant.word])
-    expect(requests).toHaveLength(1)
-    expect(requests[0].method).toBe('eth_call')
-    expect(requests[0].params).toMatchObject([{ to: MULTICALL3_ADDRESS }, numberToHex(1055n)])
+  const executeScriptCall = (slots: Hex[], blockNumber: bigint) => ({
+    method: 'eth_call',
+    params: [
+      {
+        to: PAY,
+        data: encodeFunctionData({
+          abi: filecoinPayV2,
+          functionName: 'executeScript',
+          args: [slots.reduce((script, slot) => script.extsload(slot), createScript()).build()],
+        }),
+      },
+      numberToHex(blockNumber),
+    ],
   })
 
-  it('readSlots pins the multicall to the block it fetched', async () => {
+  it('readSlots returns the words in order from one executeScript call with no from', async () => {
+    const { client, requests } = stubClient()
+    const slots = [rail.railId, account.slot, grant.slot, rail.railId]
+    const words = await readSlots(client, { address: PAY, slots, blockNumber: 1055n })
+    expect(words).toEqual([rail.word, account.word, grant.word, rail.word])
+    expect(requests).toEqual([executeScriptCall(slots, 1055n)])
+  })
+
+  it('readSlots pins the call to the block it fetched', async () => {
     const { client, requests } = stubClient()
     await readSlots(client, { address: PAY, slots: [rail.railId] })
-    expect(requests.map(({ method }) => method)).toEqual(['eth_blockNumber', 'eth_call'])
-    expect(requests[1].params).toMatchObject([{}, numberToHex(block)])
+    expect(requests).toEqual([
+      { method: 'eth_blockNumber', params: undefined },
+      executeScriptCall([rail.railId], block),
+    ])
   })
 
-  it('readSlots resolves Multicall3 from the option, then the chain, then the standard address', async () => {
-    const other = '0x00000000000000000000000000000000000000aa'
-    const onChain = '0x00000000000000000000000000000000000000bb'
-    const chain = { ...filecoin, contracts: { multicall3: { address: onChain } } } as const
-    const target = async (chain: Chain | undefined, multicallAddress?: Address) => {
-      const { client, requests } = stubClient(chain)
-      await readSlots(client, { address: PAY, slots: [rail.railId], blockNumber: 1055n, multicallAddress })
-      return (requests[0].params[0] as { to: Address }).to
-    }
-    expect(await target(chain, other)).toBe(other)
-    expect(await target(chain)).toBe(onChain)
-    expect(await target(filecoinCalibration)).toBe(MULTICALL3_ADDRESS)
-    expect(await target(undefined)).toBe(MULTICALL3_ADDRESS)
+  it.each([1, 3])('readSlots rejects an answer of %i words for 2 slots', async (wordCount) => {
+    const { client } = stubClient(undefined, wordCount)
+    const slots = [rail.railId, account.slot]
+    await expect(readSlots(client, { address: PAY, slots, blockNumber: 1055n })).rejects.toThrow(
+      new StorageError(`Expected 2 storage words, got ${wordCount}`)
+    )
   })
 
   it('readAccountStates fetches the block once and keeps the order of tokens', async () => {
@@ -346,8 +355,10 @@ describe('readers', () => {
       [vectors.accounts[1], vectors.accounts[0]].map(({ balanceOf }) => BigInt(balanceOf))
     )
     expect(states.every((state) => state.epoch === block)).toBe(true)
-    expect(requests.map(({ method }) => method)).toEqual(['eth_blockNumber', 'eth_call'])
-    expect(requests[1].params).toMatchObject([{ to: MULTICALL3_ADDRESS }, numberToHex(block)])
+    expect(requests).toEqual([
+      { method: 'eth_blockNumber', params: undefined },
+      executeScriptCall([accountSlot(alice, token), accountSlot(alice, vectors.accounts[0].token)], block),
+    ])
   })
 
   it('an empty list makes no request', async () => {

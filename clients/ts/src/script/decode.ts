@@ -17,9 +17,6 @@ export type DecodedOp = {
 /**
  * Decodes a script into its ops.
  *
- * Decoding is stricter than the contract, which reads a truncated op past the
- * end of the script rather than rejecting it.
- *
  * Every op in the bytes is returned, including any after a `pop` outside a
  * block, which the contract never runs. The contract ignores those bytes
  * entirely, so a script that carries invalid ops there runs on chain but is

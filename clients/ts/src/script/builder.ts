@@ -83,8 +83,9 @@ export interface ScriptBuilder {
    * @param nonce - A `uint64` that tells apart rails between the same parties. With `FLAG_CALLBACK`
    * set, the rail settles through the operator, which must then be a contract implementing `IRailV2`.
    * With any other operator the rail works only in the block it is created in: from the next block
-   * settling it, changing its rate and terminating it all revert, so it can never be closed and keeps
-   * draining the payer's balance at its rate. The operator can still unlock its lockup.
+   * settling it, changing its rate and the operator terminating it all revert. It keeps draining the
+   * payer's balance at its rate until the payer terminates it, paying the recipient the whole lockup.
+   * The operator can still unlock its lockup.
    */
   createRail(from: Address, recipient: Address, nonce: bigint): ScriptBuilder
   /**
@@ -159,7 +160,8 @@ export interface ScriptBuilder {
    * Terminates a rail the current account pays.
    *
    * The rail's entire remaining lockup is paid to its recipient, even when nothing is owed: none
-   * returns to the payer. The selection supplies only the recipient and nonce: its payer is ignored.
+   * returns to the payer. Unless `operator` is the current account, the final settlement skips the
+   * operator's callback. The selection supplies only the recipient and nonce: its payer is ignored.
    * In a script this needs the `TERMINATE_RAIL` permission.
    *
    * @param operator - The rail's operator.

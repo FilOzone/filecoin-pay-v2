@@ -192,7 +192,7 @@ describe('describeScript', () => {
       .build()
     expect(describeScript(script)).toEqual([
       `Select token ${A}.`,
-      `Create the rail from ${A} to ${B} with nonce 9223372036854775809 (FLAG_CALLBACK | 1) and select it, with the current account as operator, on the selected token.`,
+      `Create the rail from ${A} to ${B} with nonce 9223372036854775809 (FLAG_CALLBACK | 1) on the selected token, with the current account as operator, and select it.`,
       "Set the selected rail's rate to 1000 per epoch.",
       "Move 500000 from the payer's balance into the selected rail's lockup.",
     ])
@@ -212,7 +212,7 @@ describe('describeScript', () => {
     [0xffn, 'DEPOSIT | WITHDRAW | TRANSFER | AUTHORIZE | CREATE_RAIL | TERMINATE_RAIL | MODIFY_RAILS | 0x80'],
   ])('names the permissions %i as %s', (permissions, names) => {
     const [sentence] = describeScript(createScript().authorize(A, permissions).build())
-    expect(sentence).toContain(`to ${names}, up to`)
+    expect(sentence).toContain(`to ${names}, limited to`)
   })
 
   it('reports the ops after a pop outside any block as not run', () => {
@@ -229,7 +229,7 @@ describe('describeScript', () => {
 
   it('describes the ops after a pop that closes a block', () => {
     expect(describeScript(createScript().push().pop().lock(1n).build())).toEqual([
-      'Open a block; changes to the current account, permissions, selected token, and selected rail made inside it last until the matching pop (transfers and other state changes remain).',
+      'Open a block. Changes to the current account, permissions, selected token and selected rail made inside it end at the matching pop; transfers and other state changes stay.',
       'Close the current block.',
       "Move 1 from the payer's balance into the selected rail's lockup.",
     ])
@@ -347,8 +347,8 @@ describe('describeScript', () => {
       expect(tokens(script)).toEqual([`1000@${A}`, `2000@${A}`])
       expect(describeScript(script, { formatAmount: (amount) => `${amount / 1000n}k` })).toEqual([
         `Select token ${A}.`,
-        `Set the permissions of ${B} over the current account to TRANSFER, up to those the script holds.`,
-        `Create the rail from ${A} to ${B} with nonce 9223372036854775815 (FLAG_CALLBACK | 7) and select it, with the current account as operator, on the selected token.`,
+        `Set the permissions of ${B} over the current account to TRANSFER, limited to those the script holds.`,
+        `Create the rail from ${A} to ${B} with nonce 9223372036854775815 (FLAG_CALLBACK | 7) on the selected token, with the current account as operator, and select it.`,
         "Set the selected rail's rate to 1k per epoch.",
         `Transfer 2k of the selected token from the current account's balance to the balance of ${B}.`,
       ])

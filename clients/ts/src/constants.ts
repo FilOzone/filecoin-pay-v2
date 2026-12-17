@@ -66,13 +66,14 @@ export function hasPermissions(permissions: bigint, required: bigint): boolean {
 /**
  * High bit of a rail nonce. A rail created with it settles through its
  * operator, which the contract calls whenever a settlement covers at least
- * one epoch.
+ * one epoch, except the last one when the payer terminates the rail.
  *
  * The operator must be a contract implementing `IRailV2`. With any other
  * operator the rail works only in the block it is created in: from the next
- * block settling it, changing its rate and terminating it all revert, so it
- * can never be closed and keeps draining the payer's balance at its rate. The
- * operator can still unlock its lockup.
+ * block settling it, changing its rate and the operator terminating it all
+ * revert. It keeps draining the payer's balance at its rate until the payer
+ * terminates it, paying the recipient the whole lockup. The operator can
+ * still unlock its lockup.
  *
  * @example
  * ```ts
@@ -86,10 +87,3 @@ export const FLAG_CALLBACK = 1n << 63n
  * first `setToken`.
  */
 export const NATIVE_TOKEN = zeroAddress
-
-/**
- * The address Multicall3 is deployed at on Filecoin mainnet and calibration,
- * as on most chains. `readSlots` falls back to it when the client's chain
- * defines none, which is the case for viem's stock `filecoinCalibration`.
- */
-export const MULTICALL3_ADDRESS = '0xcA11bde05977b3631167028862bE2a173976CA11'

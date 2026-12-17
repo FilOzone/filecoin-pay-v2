@@ -38,9 +38,10 @@ functions throw is a `ScriptError` (from `@filoz/filecoin-pay-v2/errors`).
 `decodeScript` throws on an unknown opcode and on a truncated op.
 
 A rail whose nonce has `FLAG_CALLBACK` set settles through its operator, so the operator must be a
-contract implementing `IRailV2`. With any other operator the rail works only in the block it is created
-in: from the next block settling it, changing its rate and terminating it all revert, so it can never
-be closed and keeps draining the payer's balance at its rate. The operator can still unlock its lockup.
+contract implementing `IRailV2`.
+With any other operator the rail works only in the block it is created in: from the next block settling it, changing its rate and the operator terminating it all revert.
+It keeps draining the payer's balance at its rate until the payer terminates it, paying the recipient the whole lockup.
+The operator can still unlock its lockup.
 
 ### Describing a script
 
@@ -140,6 +141,7 @@ The layout follows `src/lib/User.sol` and `src/lib/RailId.sol`. The tests check 
 
 A rail's `incomingRate` is what the payer is charged per epoch. The contract takes a fee from each
 payment, so the recipient receives less than the rate.
+The fee is set by `_creditWithFee` in [`src/FilecoinPayV2.sol`](../../src/FilecoinPayV2.sol).
 
 Which balance to read:
 
@@ -152,10 +154,8 @@ Which balance to read:
   network call.
 
 `readCheckpoint`, `readPermissions`, `readRail` and `readAccountState` each use one `eth_getStorageAt`.
-`readSlots` and `readAccountStates` read several slots at one block through Multicall3, in one request
-for a short list. The Multicall3 address is `multicallAddress` when given, else the one the client's
-chain defines, else `MULTICALL3_ADDRESS`, the standard address. viem's stock `filecoinCalibration` has
-no Multicall3 entry, and the fallback covers it.
+`readSlots` and `readAccountStates` read several slots at one block with one `eth_call` to `executeScript`, a script of one `extsload` op per slot.
+Any number of slots goes out as one request.
 
 Reads that must be consistent with each other take the same `blockNumber`. A `blockNumber` that lands
 on a Filecoin null round makes the read fail on Lotus-based nodes; the default, the latest block, is
@@ -194,8 +194,9 @@ const canCreateRails = hasPermissions(hexToBigInt(permissionsWord), Permissions.
 A rail's lockup is the `available` field of its state: funds locked from the payer. On a rail created
 with `FLAG_CALLBACK` it also holds the settled amounts the operator has not disbursed yet.
 
-`extsloadCall` gives the same slot read as a plain call, to mix into your own `multicall` next to calls
-to other contracts:
+`extsloadCall` returns a single storage slot read as a regular call to the contract's `extsload`.
+To read only Filecoin Pay slots, `readSlots` costs less gas.
+You can include `extsloadCall` in your own `multicall`, next to calls to other contracts:
 
 ```ts
 const [payerWord, walletBalance] = await multicall(client, {
@@ -207,8 +208,8 @@ const [payerWord, walletBalance] = await multicall(client, {
 })
 ```
 
-The storage functions throw a `StorageError` for a word that is not 32 bytes or an epoch before the
-checkpoint. They do not validate their other inputs: an invalid address or a nonce outside `uint64`
+The storage functions throw a `StorageError` for a word that is not 32 bytes, a node answer with the wrong number of words, or an epoch before the checkpoint.
+They do not validate their other inputs: an invalid address or a nonce outside `uint64`
 passed to a slot function surfaces viem's own error (`InvalidAddressError`, `IntegerOutOfRangeError`),
 and the readers also pass on viem's read errors.
 
