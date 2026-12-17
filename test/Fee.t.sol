@@ -4,6 +4,7 @@ pragma solidity ^0.8.37;
 import {IERC20} from "forge-std/interfaces/IERC20.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
+import {USDFC} from "./fixtures/USDFC.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
@@ -38,6 +39,8 @@ contract FeeTest is FilecoinPayTest {
             vm.deal(alice, amount);
             vm.prank(alice);
             wfil.deposit{value: amount}();
+        } else if (erc20 == address(usdfc)) {
+            USDFC.mint(alice, amount);
         } else {
             MockERC20(erc20).mint(alice, amount);
         }

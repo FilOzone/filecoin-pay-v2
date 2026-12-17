@@ -22,7 +22,6 @@ import {UserLibrary} from "../src/lib/User.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 
 import {FilecoinPayTest} from "./FilecoinPayTest.sol";
-import {MockERC20} from "./mocks/MockERC20.sol";
 
 /// @dev the dispatcher reads what an op requires out of one packed table, so every entry needs a case
 contract ScriptPermissionsTest is FilecoinPayTest {

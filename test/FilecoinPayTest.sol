@@ -5,22 +5,20 @@ import {WFIL} from "fevmate/token/WFIL.sol";
 import {MockFVMTest} from "fvm-solidity/mocks/MockFVMTest.sol";
 import {LibRLP} from "solady/utils/LibRLP.sol";
 
+import {IUSDFC, USDFC} from "./fixtures/USDFC.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
 import {Auction} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {IWFIL} from "../src/interfaces/IWFIL.sol";
-import {RailId, RailIdLibrary, Stream} from "../src/lib/RailId.sol";
 
 contract FilecoinPayTest is MockFVMTest {
     using LibRLP for address;
-    using RailIdLibrary for address;
-    using RailIdLibrary for Stream;
 
     FilecoinPayV2 internal payments;
     Auction internal auction;
 
-    MockERC20 internal usdfc;
+    IUSDFC internal usdfc;
     WFIL internal wfil;
 
     MockERC20 internal token;
@@ -35,7 +33,7 @@ contract FilecoinPayTest is MockFVMTest {
     function setUp() public virtual override {
         super.setUp();
         wfil = new WFIL(address(this));
-        usdfc = new MockERC20();
+        usdfc = USDFC.etch();
 
         payments = new FilecoinPayV2(IWFIL(address(wfil)), address(usdfc));
         auction = Auction(payable(address(payments).computeAddress(1)));
