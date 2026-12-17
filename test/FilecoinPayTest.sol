@@ -8,6 +8,8 @@ import {LibRLP} from "solady/utils/LibRLP.sol";
 import {IUSDFC, USDFC} from "./fixtures/USDFC.sol";
 import {MockERC20} from "./mocks/MockERC20.sol";
 
+import {DeployScript} from "../script/Deploy.s.sol";
+
 import {Auction} from "../src/Auction.sol";
 import {FilecoinPayV2} from "../src/FilecoinPayV2.sol";
 import {IWFIL} from "../src/interfaces/IWFIL.sol";
@@ -35,8 +37,9 @@ contract FilecoinPayTest is MockFVMTest {
         wfil = new WFIL(address(this));
         usdfc = USDFC.etch();
 
-        payments = new FilecoinPayV2(IWFIL(address(wfil)), address(usdfc));
-        auction = Auction(payable(address(payments).computeAddress(1)));
+        (payments, auction) = new DeployScript().run(IWFIL(address(wfil)), address(usdfc));
+        //payments = new FilecoinPayV2(IWFIL(address(wfil)), address(usdfc));
+        //auction = Auction(payable(address(payments).computeAddress(1)));
 
         token = new MockERC20();
         tokenId = uint256(uint160(address(token)));

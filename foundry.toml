@@ -12,6 +12,7 @@ optimizer_runs = 200
 bytecode_hash = "none"
 cbor_metadata = false
 fs_permissions = [
+    { access = "read", path = "./lib/ReservedAddress/" },
     { access = "read-write", path = "./vectors" },
     { access = "read", path = "./test/fixtures" },
 ]

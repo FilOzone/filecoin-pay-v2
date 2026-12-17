@@ -1,4 +1,7 @@
 {
+  "lib/fevmate": {
+    "rev": "6a80e989847fd563df21360176cbfd5d08aaabbb"
+  },
   "lib/forge-std": {
     "tag": {
       "name": "v1.17.0",
