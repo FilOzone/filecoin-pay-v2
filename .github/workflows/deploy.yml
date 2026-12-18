@@ -1,0 +1,25 @@
+name: Deploy
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+env:
+  WFIL: "0x60E1773636CF5E4A227d9AC24F20fEca034ee25A"
+  USDFC: "0x80B98d3aa09ffff255c3ba4A241111Ff1262F045"
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/foundry
+
+      - name: Dry run
+        run: forge script script/Deploy.s.sol "$WFIL" "$USDFC"
