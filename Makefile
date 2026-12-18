@@ -4,11 +4,13 @@
 CONTRACTS := $(shell find src test/mocks -name '*.sol') foundry.toml foundry.lock
 
 ABI := clients/ts/src/abi/generated.ts
+GO_ABI := clients/go/payabi/FilecoinPayV2.abi.json
 GAS := .filecoin-gas-snapshot
 
 .PHONY: vectors abi gas
+.DELETE_ON_ERROR:
 vectors: vectors/script.json vectors/storage.json
-abi: $(ABI)
+abi: $(ABI) $(GO_ABI)
 gas: $(GAS)
 
 vectors/script.json: script/ScriptVectors.s.sol $(CONTRACTS)
@@ -19,6 +21,9 @@ vectors/storage.json: script/StorageVectors.s.sol $(CONTRACTS)
 
 $(ABI): clients/ts/scripts/generate-abi.mjs $(CONTRACTS)
 	node $<
+
+$(GO_ABI): $(CONTRACTS)
+	forge inspect FilecoinPayV2 abi --json > $@
 
 $(GAS): benchmarks/update-snapshot.sh benchmarks/run.py benchmarks/ballast.txt $(CONTRACTS)
 	$<

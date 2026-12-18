@@ -12,9 +12,15 @@ A change under `clients/ts` also runs, from that directory:
 pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm build && pnpm test && pnpm check:package
 ```
 
+A change under `clients/go` also runs, from that directory:
+
+```bash
+test -z "$(gofmt -l .)" && go vet ./... && go test ./... && go mod tidy && git diff --exit-code -- go.mod go.sum
+```
+
 ## Generated files
 
-`vectors/`, `clients/ts/src/abi/generated.ts` and `.filecoin-gas-snapshot` are generated from the contract, and CI diffs them.
+`vectors/`, `clients/ts/src/abi/generated.ts`, `clients/go/payabi/FilecoinPayV2.abi.json` and `.filecoin-gas-snapshot` are generated from the contract, and CI diffs them.
 Never edit them by hand.
 Regenerate them in the commit that changes their source.
 
