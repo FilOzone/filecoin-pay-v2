@@ -39,13 +39,8 @@ contract DeployScript is Script {
         DEPLOYER.reserve(PAY);
         DEPLOYER.reveal(PAY, PAY_SALT);
 
-        address payConstructor = create(
-            bytes.concat(
-                UNIVERSAL_CONSTRUCTOR,
-                type(FilecoinPayV2).creationCode,
-                abi.encode(wfil, usdfc)
-            )
-        );
+        address payConstructor =
+            create(bytes.concat(UNIVERSAL_CONSTRUCTOR, type(FilecoinPayV2).creationCode, abi.encode(wfil, usdfc)));
 
         DEPLOYER.deploy(PAY, payConstructor);
 
