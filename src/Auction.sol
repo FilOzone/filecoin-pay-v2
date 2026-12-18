@@ -63,9 +63,32 @@ contract Auction {
 
     receive() external payable {}
 
+    error TransferFailed();
+
     function unwrap() external payable {
-        PAYMENTS.withdraw(address(WFIL), uint128(PAYMENTS.balanceOf(address(this), uint256(uint160(address(WFIL))))));
-        WFIL.withdraw(WFIL.balanceOf(address(this)));
+        address payments = address(PAYMENTS);
+        address wfil = address(WFIL);
+        uint256 wrapped = PAYMENTS.balanceOf(address(this), uint256(uint160(wfil)));
+        bool success1;
+        assembly ("memory-safe") {
+            // preimage [16,84): selector(4) token(20) amount(32)
+            mstore(52, wrapped)
+            mstore(20, wfil)
+            mstore(0, 0xf3fef3a3000000000000000000000000)
+            success1 := call(gas(), payments, 0, 16, 68, 0, 0)
+            // don't need to restore fmp since no more allocations
+            // mstore(52, 0)
+        }
+        // read after the withdraw, so stray WFIL the auction already held unwraps with it
+        uint256 held = WFIL.balanceOf(address(this));
+        bool success2;
+        assembly ("memory-safe") {
+            // preimage [28,64): selector(4) amount(32)
+            mstore(32, held)
+            mstore(0, 0x2e1a7d4d)
+            success2 := call(gas(), wfil, 0, 28, 36, 0, 0)
+        }
+        require(success1 && success2, TransferFailed());
     }
 
     function burn() external payable {

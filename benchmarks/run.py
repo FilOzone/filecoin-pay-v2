@@ -75,6 +75,8 @@ RAIL_RATE_BATCHED = 30
 RAIL_NONCE = 0
 # the first sale takes half the lot, so the second is priced against a memory above the balance
 AUCTION_LOT = 200
+# what the auction holds in WFIL, distinct from the lot so the two balances never read alike
+AUCTION_WRAPPED = 300
 AUCTION_BITE = 100
 # the unit the opening accept prices against, which stays in the auction beside the lot
 AUCTION_OPEN = 1
@@ -115,10 +117,18 @@ def quantity(value: str | int) -> int:
 
 
 def artifact_bytecode(name: str) -> str:
+    return _artifact(name)["bytecode"]["object"]
+
+
+def artifact_runtime(name: str) -> str:
+    return _artifact(name)["deployedBytecode"]["object"]
+
+
+def _artifact(name: str) -> dict[str, Any]:
     path = REPO / "out" / f"{name}.sol" / f"{name}.json"
     if not path.exists():
         raise RuntimeError(f"missing artifact {path}; run forge build")
-    return json.loads(path.read_text())["bytecode"]["object"]
+    return json.loads(path.read_text())
 
 
 class Runner:
@@ -356,6 +366,24 @@ class Runner:
                 f"MockERC20.approve({label})", holder, to=self.token,
                 signature="approve(address,uint256)", arguments=[self.pay, str((1 << 256) - 1)],
             )
+
+    def wfil_setup(self) -> None:
+        """Put WFIL at the mainnet address the Auction holds, so `unwrap` has a token to answer it.
+
+        The constructor only records WFIL, so nothing here deploys one; its runtime code is
+        written directly. `recoveryTimelock` is the one immutable this leaves unresolved,
+        and no path here reads it. Alice wraps and approves off the measured rows because this is
+        plumbing for a mainnet contract, not an operation of the contract under test.
+        """
+        self.rpc("anvil_setCode", WFIL, artifact_runtime("WFIL"))
+        self.step(
+            "WFIL.deposit(alice)", self.alice, measured=False, to=WFIL,
+            signature="deposit()", value=AUCTION_WRAPPED,
+        )
+        self.step(
+            "WFIL.approve(alice)", self.alice, measured=False, to=WFIL,
+            signature="approve(address,uint256)", arguments=[self.pay, str((1 << 256) - 1)],
+        )
 
     def prefill(self) -> None:
         """Write the ballast accounts, so no measured write walks a nearly empty state tree.
@@ -674,6 +702,16 @@ class Runner:
                  "signature": "accept(address,uint128,uint128)", "arguments": auction_bite},
                 # last: it sweeps what the sales above paid in, and anyone may call it
                 {"name": "burn", "sender": self.carol, "to": self.auction, "signature": "burn()"},
+                # how fees reach the auction in a wrapped token, which it holds rather than burns
+                {"name": "depositTo (wrapped lot)", "sender": self.alice,
+                 "signature": "depositTo(address,address,uint256)",
+                 "arguments": [WFIL, self.auction, str(AUCTION_WRAPPED)]},
+                # Auction.unwrap is the only consumer of the plain `withdraw` entry point, and the
+                # only one that pays for it from another contract's frame. It follows burn rather
+                # than preceding it, which is the lifecycle order, because burn would otherwise
+                # send the native FIL this frees and stop measuring the balance it measures now
+                {"name": "unwrap", "sender": self.carol, "to": self.auction,
+                 "signature": "unwrap()"},
             ],
             "erc6909": [
                 {"name": "authorize(bob, ALL)", "sender": self.alice,
@@ -822,6 +860,7 @@ class Runner:
     def run(self, isolate: bool) -> None:
         self.deploy()
         self.erc20_setup()
+        self.wfil_setup()
         self.prefill()
         self.baseline = self.snapshot()
         self.result["configuration"]["isolated"] = isolate
