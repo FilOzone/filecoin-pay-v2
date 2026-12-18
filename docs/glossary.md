@@ -67,5 +67,5 @@ Terms used in this repository and in [architecture.md](architecture.md), grouped
 
 | Term | Meaning |
 |---|---|
-| **`extsload`** | A function that returns the raw value of one storage slot. Rails and checkpoints are read this way. |
+| **`extsload`** | Reads the raw value of a storage slot: as a function for one slot, or as a script operation to read many slots in one call. Rails and checkpoints are read this way, or with the node's `eth_getStorageAt`. |
 | **Vectors** | JSON files in `vectors/`, generated from the contract, that the client libraries test against. |

@@ -2,7 +2,7 @@
 
 > [!NOTE]
 > This is a working draft, kept up to date as the design moves.
-> It describes `main` at `075dced`, checked on Dec 11, 2026.
+> It describes `main` at `5eeecea`, checked on Dec 18, 2026.
 > Where it and the code disagree, the code is right: please check against `src/` and comment on the pull request.
 
 Terms are defined in the [glossary](glossary.md).
@@ -20,6 +20,92 @@ Every integration has to handle both.
 One idea runs through the design: **Pay holds the money and moves it; the app holds the rules.**
 Most of what v1 built in (lockup periods, validators, commission, notice on termination) moved out of Pay and into the operator.
 Contract size and Filecoin gas drive many choices: every call loads the whole bytecode and storage writes dominate cost, so Pay is kept small.
+
+## Main flows
+
+The diagrams use Warm Storage (FWSS) as the operator, as one example of an app; any operator works the same way.
+Every operator action is a script run with `executeScript`; see [Scripts](#scripts).
+
+### Funding and allowing an app
+
+```mermaid
+sequenceDiagram
+    actor Payer
+    participant Token as USDFC
+    participant Pay as Filecoin Pay v2
+    Payer->>Token: approve(Pay, amount)
+    Payer->>Pay: deposit(token, amount)
+    Pay->>Token: transferFrom(payer, Pay, amount)
+    Pay-->>Payer: Transfer event, balance credited
+    Payer->>Pay: authorize(FWSS, CREATE_RAIL)
+    Pay-->>Payer: Authorized event
+```
+
+FIL needs no approval: `deposit()` with value, or FIL sent with `executeScript`, is deposited first.
+`deposit` and `authorize` can also run together in one script.
+
+### Opening a rail
+
+```mermaid
+sequenceDiagram
+    actor Payer
+    participant FWSS as FWSS (operator)
+    participant Pay as Filecoin Pay v2
+    Payer->>FWSS: create a data set
+    FWSS->>Pay: executeScript(createRail)
+    Pay->>Pay: check the payer granted FWSS CREATE_RAIL
+    Pay-->>FWSS: RailCreated event
+    Payer->>FWSS: add pieces
+    FWSS->>Pay: executeScript(setRate, lock)
+    Pay-->>FWSS: RailRateSet event
+    Note over Pay: the rail drains the payer's balance at its rate,<br/>and the locked amount moves from the balance onto the rail
+```
+
+### Settling a callback rail
+
+```mermaid
+sequenceDiagram
+    actor Anyone
+    participant Pay as Filecoin Pay v2
+    participant FWSS as FWSS (operator)
+    participant Auction
+    actor Recipient
+    Anyone->>Pay: settleRail(operator, payer, recipient, nonce, token)
+    Pay->>Pay: move the accrued amount from the payer's balance into the rail
+    Pay-->>Anyone: RailSettled event
+    Pay->>FWSS: IRailV2.settleRail(railId, ...)
+    FWSS-->>Pay: script, for example disburse(6), unlock(2)
+    Pay->>Auction: fee on the 6
+    Pay->>Recipient: the 6 less the fee
+    Pay-->>Anyone: RailDisbursed event
+    Pay->>Pay: unlock 2 back to the payer
+```
+
+On a plain rail there is no callback: settling pays the recipient directly, less the fee.
+
+### Ending a rail
+
+```mermaid
+sequenceDiagram
+    actor Payer
+    participant FWSS as FWSS (operator)
+    participant Pay as Filecoin Pay v2
+    actor Recipient
+    alt the operator ends it
+        FWSS->>Pay: executeScript(terminateRail)
+        Pay->>FWSS: settle to now, with the callback
+        Pay->>Recipient: the lockup, up to the unpaid debt
+        Pay->>Pay: the rest of the lockup back to the payer
+    else the payer ends it
+        Payer->>Pay: executeScript(terminateRailBy FWSS)
+        Pay->>Recipient: settle to now, without the callback
+        Pay->>Recipient: all of the lockup
+    end
+    Pay->>Pay: delete the rail
+    Pay-->>Recipient: RailTerminated event
+```
+
+An operator usually ends a rail as part of its own rules, such as FWSS's `terminateService`; see [Termination](#termination).
 
 ## Accounts
 
@@ -50,7 +136,7 @@ A deposit after the balance ran out pays the arrears first.
 
 A rail is identified by `keccak256(operator, payer, token, recipient, nonce)`, and that hash is its storage slot.
 There is no rail counter.
-Only the operator can derive the slot for its own rails, which is what restricts rail operations to the operator.
+Pay derives the rail from the address that calls it, so an operator can only act on its own rails.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -58,8 +144,9 @@ Only the operator can derive the slot for its own rails, which is what restricts
 | `settledUpTo` | `uint40` | the epoch the rail is settled to; zero means the rail does not exist |
 | `available` | `uint128` | the rail's lockup |
 
-The operator opens a rail with `createRail`, which needs the payer's `CREATE_RAIL` permission.
+The operator opens a rail with the `createRail` script operation, which needs the payer's `CREATE_RAIL` permission.
 After that the operator can change the rate, lock and unlock funds, pay out, and terminate.
+All of these are script operations: `settleRail` is the only rail function that is also a direct call ([#50](https://github.com/FilOzone/filecoin-pay-v2/pull/50) removed the others).
 Revoking the permission stops new rails, not existing ones.
 
 Because the payer and recipient are part of the id, a rail cannot change either.
@@ -93,7 +180,7 @@ Both pay the fee.
 
 ### Termination
 
-The operator or the payer can terminate a rail at any time, also while the payer is in debt.
+The operator (with the `terminateRail` operation) or the payer (with `terminateRailBy`) can terminate a rail at any time, also while the payer is in debt.
 The recipient cannot.
 Someone acting for the payer needs the payer's `TERMINATE_RAIL` permission.
 
@@ -159,8 +246,7 @@ The bits above them cover rails: `CREATE_RAIL` and `TERMINATE_RAIL` are granted 
 
 How the bits are checked:
 
-- **Direct calls** such as `lock` or `terminateRail` check only that the caller is the rail's operator, or for termination the payer.
-  They do not look at the bits.
+- **Rail operations are script operations.** A script acts on the rails the caller operates, or for `terminateRailBy` the rails the caller pays.
 - **A script** has every permission of its caller unless it is given a scope.
   With a scope, each operation needs its bit in the scope.
 - **Under `sudo`**, the script has the bits the other account granted the caller, narrowed by the script's own scope.
@@ -175,9 +261,10 @@ There are no rate or lockup allowances: a grant is not limited to an amount.
 `executeScript(script)` runs a list of operations in one transaction under the caller's permissions.
 `executeScript(scope, script)` limits them to `scope`.
 Both are payable: FIL sent with the call is deposited first.
+Both return the words read by the script's `extsload` operations.
 
 Each operation is one opcode byte followed by fixed-size, tightly packed, big-endian operands.
-There are 27 operations:
+There are 28 operations:
 
 | Group | Operations |
 |---|---|
@@ -185,6 +272,7 @@ There are 27 operations:
 | Permissions | `authorize` |
 | Rails | `setRail`, `createRail`, `settleRail`, `increaseRate`, `decreaseRate`, `setRate`, `disburseAll`, `disburse`, `pay`, `lock`, `unlock`, `setAvailable`, `terminateRail`, `terminateRailBy` |
 | Balances | `withdraw`, `deposit`, `withdrawTo`, `depositTo`, `transfer`, `transferFrom`, `transferAll` |
+| Reading | `extsload` |
 
 An opcode that is not in the table reverts with `UnknownOp`.
 A script that ends in the middle of an operation reverts with `Truncated`.
@@ -215,7 +303,7 @@ Balances rebuilt from events alone will drift; read them from state.
 ## Reading state
 
 Pay has three view functions, from ERC-6909: `balanceOf`, `isOperator` and `allowance`.
-Everything else is read from storage, through `extsload(bytes32 slot)` or `eth_getStorageAt`.
+Everything else is read from storage: one slot with `eth_getStorageAt` or `extsload(bytes32 slot)`, or many slots in one call with a script of `extsload` operations, which `executeScript` returns ([#47](https://github.com/FilOzone/filecoin-pay-v2/pull/47)).
 `users` is the only storage variable, at slot 0.
 
 | Value | Slot | Word, from the low bits |
@@ -233,9 +321,9 @@ Rail ids come from `RailCreated` events or an indexer.
 
 ## Client libraries
 
-- TypeScript, in [`clients/ts`](../clients/ts): a script builder, decoder and plain-English describer.
-  Storage reads are in [#22](https://github.com/FilOzone/filecoin-pay-v2/issues/22).
-- Go: planned, [#26](https://github.com/FilOzone/filecoin-pay-v2/issues/26).
+- TypeScript, `@filoz/filecoin-pay-v2` in [`clients/ts`](../clients/ts): a script builder, decoder and plain-English describer, and storage reads, batched through `extsload` operations.
+  The package is publishable; releases are set up in [#53](https://github.com/FilOzone/filecoin-pay-v2/pull/53).
+- Go: storage reads for Curio, in [#54](https://github.com/FilOzone/filecoin-pay-v2/pull/54) ([#26](https://github.com/FilOzone/filecoin-pay-v2/issues/26)); a Go script builder comes later, when a Go caller needs it.
 
 Both test against the files in `vectors/`.
 
@@ -266,24 +354,26 @@ Both test against the files in `vectors/`.
 | One-time payments | from the fixed lockup, consuming allowance | `pay` from the balance or `disburse` from the lockup |
 | Termination | operator any time; payer only if fully funded; the validator can veto; payments continue until an end epoch | operator or payer any time; immediate; the rail is deleted |
 | Batching | fixed combined functions | any sequence, through `executeScript` |
-| Reading state | typed views | three ERC-6909 views and raw storage reads |
+| Reading state | typed views | three ERC-6909 views, raw storage reads and `extsload` in scripts |
 | Fees | 0.5% | 2% or 4% by token |
 
 ## In progress
 
 | Pull request | Change |
 |---|---|
-| [#22](https://github.com/FilOzone/filecoin-pay-v2/issues/22) | TypeScript storage reads |
+| [#53](https://github.com/FilOzone/filecoin-pay-v2/pull/53) | Releases of the TypeScript client |
+| [#54](https://github.com/FilOzone/filecoin-pay-v2/pull/54) | Go client for storage reads |
+| [#55](https://github.com/FilOzone/filecoin-pay-v2/pull/55) | Removes redundant `EXTCODESIZE` checks when unwrapping |
 
 ## Open questions
 
 | Question | Where |
 |---|---|
-| A batched read method, for operators that clean up many rails at once | [#35](https://github.com/FilOzone/filecoin-pay-v2/issues/35) |
-| Signed approvals, so a sponsor can fund and approve for a payer without the payer holding FIL | [#5](https://github.com/FilOzone/filecoin-pay-v2/issues/5) |
-| Funding a rail directly, and separating one app's funds from another's | [#7](https://github.com/FilOzone/filecoin-pay-v2/issues/7) |
+| Signed approvals, so a sponsor can fund and approve for a payer without the payer holding FIL; not planned inside Pay for now | [#5](https://github.com/FilOzone/filecoin-pay-v2/issues/5) |
+| One-step deposits (permit, ERC-3009) are not part of Pay; a relay contract calling `depositTo` is the suggested route, with an example in `src/examples` | [#49](https://github.com/FilOzone/filecoin-pay-v2/issues/49), [#56](https://github.com/FilOzone/filecoin-pay-v2/pull/56) |
+| Funding a rail directly, and separating one app's funds from another's; to be built on top of Pay, with contracts that act as payers | [#7](https://github.com/FilOzone/filecoin-pay-v2/issues/7) (closed) |
 | Sponsored data sets | [#8](https://github.com/FilOzone/filecoin-pay-v2/issues/8) |
-| A deterministic deployment address | [#11](https://github.com/FilOzone/filecoin-pay-v2/issues/11) |
+| A deterministic deployment address, the same on every network; being developed | [#11](https://github.com/FilOzone/filecoin-pay-v2/issues/11) |
 | A holder of `AUTHORIZE` can replace a grant, and so remove bits it does not hold | discussed on [#39](https://github.com/FilOzone/filecoin-pay-v2/issues/39), not filed |
 | No spending caps: a grant of `CREATE_RAIL` is not limited to an amount | not filed |
 | Changing a rail's recipient needs a new rail, and the locked balance has to move with it | not filed |
@@ -298,11 +388,13 @@ Each integration has to support v1 and v2 rails side by side.
 
 | Project | What changes on v2 | Status |
 |---|---|---|
-| FWSS (`FilOzone/filecoin-services`) | creates and runs rails as operator; answers settlement with a script; holds the termination rules | in progress on the `feat/filecoin-pay-v2` branch ([filecoin-services#669](https://github.com/FilOzone/filecoin-services/issues/669)) |
-| `FilOzone/synapse-sdk` | deposit and authorize in one script; permission bits in place of allowances; state through storage reads; 256-bit rail ids | not started |
-| Curio | settle and withdraw in one script; no target epoch and no rate queue; part of a settlement can be held until proven | not started; needs the Go client ([#26](https://github.com/FilOzone/filecoin-pay-v2/issues/26)) |
-| `FilOzone/filecoin-pay-explorer` | a new event set; balances from state; 256-bit rail ids | not started |
-| Indexer | wider id columns; rails keyed by id and creation block, since ids can repeat | not started |
+| FWSS (`FilOzone/filecoin-services`) | creates and runs rails as operator; answers settlement with a script; holds the termination rules | in progress on the `feat/filecoin-pay-v2` branch, built on Pay `main` ([filecoin-services#669](https://github.com/FilOzone/filecoin-services/issues/669)); termination, including the provider's 30-day notice, in review ([filecoin-services#695](https://github.com/FilOzone/filecoin-services/pull/695), [filecoin-services#704](https://github.com/FilOzone/filecoin-services/pull/704)) |
+| `FilOzone/synapse-sdk` | permission bits in place of allowances; deposits without permit; state through storage reads; 256-bit rail ids; rail lists through the Filecoin API | tracked in [synapse-sdk#1233](https://github.com/FilOzone/synapse-sdk/issues/1233) |
+| Curio | settles v2 rails with `settleRail`; no target epoch and no rate queue; part of a settlement can be held until proven; reads rails and accounts from storage | tracked in [curio#1743](https://github.com/filecoin-project/curio/issues/1743); needs the Go client ([#54](https://github.com/FilOzone/filecoin-pay-v2/pull/54)) |
+| `FilOzone/filecoin-pay-explorer` | a new event set; balances from state; 256-bit rail ids | tracked in [filecoin-pay-explorer#686](https://github.com/FilOzone/filecoin-pay-explorer/issues/686) |
+| `FilOzone/indexer` | wider id columns; rails keyed by id, creation block and log index, since ids can repeat | tracked in [indexer#34](https://github.com/FilOzone/indexer/issues/34) |
+| `filecoin-project/agents` (Filecoin API and `filecoin` CLI) | v2 rails, history and data set versions in the API; per-version status and costs in the CLI | tracked in [agents#311](https://github.com/filecoin-project/agents/issues/311) |
+| `FilOzone/foc-devnet` | Pay v2 deployed next to v1, and an end-to-end test on v2 | tracked in [foc-devnet#274](https://github.com/FilOzone/foc-devnet/issues/274) |
 
 ## Source map
 
@@ -311,8 +403,11 @@ Each integration has to support v1 and v2 rails side by side.
 | `src/FilecoinPayV2.sol` | the contract: accounts, rails, settlement, termination, the script dispatcher |
 | `src/Auction.sol` | the fee auction |
 | `src/lib/Script.sol` | opcodes and the Solidity script builder |
+| `src/lib/ScriptReading.sol` | reading script operands |
+| `src/lib/Operator.sol` | single-operation helpers for operators, in place of the removed direct functions |
 | `src/lib/Permissions.sol` | permission bits |
 | `src/lib/User.sol`, `src/lib/RailId.sol` | storage layout of accounts and rails |
 | `src/interfaces/IRail.sol` | the callback an operator implements |
+| `src/examples/` | usage examples, such as a one-step deposit relay |
 | `script/*.s.sol`, `vectors/` | the vector generators and their output |
 | `clients/ts` | the TypeScript client |
