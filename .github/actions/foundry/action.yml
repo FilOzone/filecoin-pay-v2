@@ -1,0 +1,11 @@
+name: Install Foundry
+description: Installs the Foundry version this repository is pinned to.
+
+# Shared forge version pin
+runs:
+  using: composite
+  steps:
+    - uses: foundry-rs/foundry-toolchain@v1
+      with:
+        version: v1.10.1
+        cache: true
