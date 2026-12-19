@@ -13,11 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.10.1
-          cache: true
+      - uses: ./.github/actions/foundry
 
       - name: Build
         run: forge build

@@ -51,11 +51,7 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: v1.10.1
-          cache: true
+      - uses: ./.github/actions/foundry
 
       - name: Generate ABI
         run: node clients/ts/scripts/generate-abi.mjs

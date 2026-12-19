@@ -13,3 +13,6 @@
 [submodule "lib/fevmate"]
 	path = lib/fevmate
 	url = https://github.com/wadealexc/fevmate
+[submodule "lib/ReservedAddress"]
+	path = lib/ReservedAddress
+	url = https://github.com/filecoin-project/ReservedAddress
