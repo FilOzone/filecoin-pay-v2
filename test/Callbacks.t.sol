@@ -67,6 +67,11 @@ contract CallbacksTest is FilecoinPayTest {
         emit FilecoinPayV2.RailRateSet(railId, rate);
     }
 
+    function expectLockupAdjusted(RailId railId, int256 amount) internal {
+        vm.expectEmit(address(payments));
+        emit FilecoinPayV2.RailLockupAdjusted(railId, amount);
+    }
+
     function expectNoSettleRail() internal {
         vm.expectEmit(false, false, false, false, address(this), 0);
         emit SettleRailParams(RailId.wrap(0), 0, 0, 0, 0);
@@ -151,6 +156,7 @@ contract CallbacksTest is FilecoinPayTest {
         mockScript = newScript().setRate(10).setAvailable(100).build();
         expectSettleRail(railId, createdAt, createdAt + 1, 0, 0);
         expectRateSet(railId, 10);
+        expectLockupAdjusted(railId, 100);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN_ID);
         assertEq(payments.getRail(railId).incomingRate, 10);
         assertEq(payments.getRail(railId).available, 100);
@@ -161,6 +167,7 @@ contract CallbacksTest is FilecoinPayTest {
         mockScript = newScript().setRate(4).setAvailable(50).build();
         expectSettleRail(railId, createdAt + 1, createdAt + 3, 100, 20);
         expectRateSet(railId, 4);
+        expectLockupAdjusted(railId, -70);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN_ID);
         assertEq(payments.getRail(railId).incomingRate, 4, "the rate is set, not adjusted");
         assertEq(payments.getRail(railId).available, 50, "the lockup is set, not adjusted");
@@ -170,6 +177,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.roll(createdAt + 4);
         mockScript = newScript().setAvailable(0).build();
         expectSettleRail(railId, createdAt + 3, createdAt + 4, 50, 4);
+        expectLockupAdjusted(railId, -54);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN_ID);
         assertEq(payments.getRail(railId).available, 0);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 1000);
@@ -217,6 +225,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.roll(createdAt + 5);
         mockScript = newScript().unlock(5).disburseAll().build();
         expectSettleRail(railId, createdAt + 4, createdAt + 5, 15, 5);
+        expectLockupAdjusted(railId, -5);
         expectDisbursed(address(this), railId, alice, bob, 0, 15);
         payments.settleRail(address(this), alice, bob, nonce, NATIVE_TOKEN_ID);
         assertEq(payments.balanceOf(alice, NATIVE_TOKEN_ID), 485);
@@ -282,6 +291,7 @@ contract CallbacksTest is FilecoinPayTest {
         vm.prank(alice);
         payments.deposit{value: 1000}();
 
+        expectLockupAdjusted(railId, 100);
         vm.prank(operator);
         payments.lock(alice, bob, FLAG_CALLBACK, NATIVE_TOKEN, 100);
         vm.prank(operator);
