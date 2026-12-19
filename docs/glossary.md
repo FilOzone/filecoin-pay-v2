@@ -32,7 +32,7 @@ Terms used in this repository and in [architecture.md](architecture.md), grouped
 | **Nonce** | A `uint64` the operator picks to tell apart rails that share the other four values. Its top bit is `FLAG_CALLBACK`. |
 | **Plain rail** | A rail without `FLAG_CALLBACK`. Settled amounts go straight to the recipient. |
 | **Callback rail** | A rail with `FLAG_CALLBACK`. Settled amounts go into the lockup, and Pay calls the operator, which returns a script deciding what to pay out and what to return. |
-| **Lockup** (`available`) | Funds moved out of the payer's balance and held on a rail. Only the operator can add to it, release it or pay it out. |
+| **Lockup** (`available`) | Funds moved out of the payer's balance and held by a rail. The operator can add to it, release it or pay it out. |
 
 ## Payments
 

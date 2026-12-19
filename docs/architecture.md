@@ -109,7 +109,7 @@ An operator usually ends a rail as part of its own rules, such as FWSS's `termin
 
 ## Accounts
 
-Each user has one balance per token, following ERC-6909.
+Each user has one balance per token, following [ERC-6909](https://eips.ethereum.org/EIPS/eip-6909).
 The token id is the token's address, and `0` is native FIL.
 
 An account's state is one storage slot, the checkpoint:
@@ -147,7 +147,7 @@ Pay derives the rail from the address that calls it, so an operator can only act
 The operator opens a rail with the `createRail` script operation, which needs the payer's `CREATE_RAIL` permission.
 After that the operator can change the rate, lock and unlock funds, pay out, and terminate.
 All of these are script operations: `settleRail` is the only rail function that is also a direct call ([#50](https://github.com/FilOzone/filecoin-pay-v2/pull/50) removed the others).
-Revoking the permission stops new rails, not existing ones.
+Revoking the permission prevents creating new rails, but the operator can still manage existing ones.
 
 Because the payer and recipient are part of the id, a rail cannot change either.
 A new payer or recipient means a new rail.
@@ -167,7 +167,7 @@ It pays what the rail accrued since `settledUpTo`, up to the current epoch or to
 - **Plain rail:** the amount goes to the recipient, less the fee.
 - **Callback rail** (`FLAG_CALLBACK` set in the nonce): the amount goes into `available`, and Pay calls `IRailV2.settleRail` on the operator.
   The operator returns a script, for example "disburse 6 to the recipient, unlock 2 to the payer", and Pay runs it.
-  This replaces v1's validator.
+  This replaces v1's [IValidator](https://github.com/FilOzone/filecoin-pay/blob/2f4c9a3486f8c61d04fff127e6479f7b0483e2e0/src/FilecoinPayV1.sol#L22).
 
 There is no queue of rate changes.
 Changing a rate settles the rail to the current epoch first and reverts with `Behind` if the payer cannot cover it.
@@ -233,13 +233,13 @@ An account grants another account a bitmask with `authorize(operator, permission
 
 | Bit | Name | Lets the holder |
 |---|---|---|
-| 0 | `DEPOSIT` | deposit from the account's address |
-| 1 | `WITHDRAW` | withdraw the account's balance |
-| 2 | `TRANSFER` | move the account's balance to anyone; this is the ERC-6909 operator bit |
-| 3 | `AUTHORIZE` | grant permissions onward, never more than it holds |
-| 4 | `CREATE_RAIL` | open rails that draw from the account |
-| 5 | `TERMINATE_RAIL` | end any rail the account pays, with `terminateRailBy`; the whole lockup goes to that rail's recipient |
-| 6 | `MODIFY_RAILS` | run the rails the account operates: `createRail`, the rate operations, `lock`, `unlock`, `setAvailable`, `disburse`, `disburseAll`, `pay` and `terminateRail` |
+| 0x01 | `DEPOSIT` | deposit from the account's address |
+| 0x02 | `WITHDRAW` | withdraw the account's balance |
+| 0x04 | `TRANSFER` | move the account's balance to anyone; this is the ERC-6909 operator bit |
+| 0x08 | `AUTHORIZE` | grant permissions onward, never more than it holds |
+| 0x10 | `CREATE_RAIL` | open rails that draw from the account |
+| 0x20 | `TERMINATE_RAIL` | end any rail the account pays, with `terminateRailBy`; the whole lockup goes to that rail's recipient |
+| 0x40 | `MODIFY_RAILS` | run the rails the account operates: `createRail`, the rate operations, `lock`, `unlock`, `setAvailable`, `disburse`, `disburseAll`, `pay` and `terminateRail` |
 
 The low four bits cover an account's own balance.
 The bits above them cover rails: `CREATE_RAIL` and `TERMINATE_RAIL` are granted by a payer, `MODIFY_RAILS` by an operator.
@@ -404,10 +404,10 @@ Each integration has to support v1 and v2 rails side by side.
 | `src/Auction.sol` | the fee auction |
 | `src/lib/Script.sol` | opcodes and the Solidity script builder |
 | `src/lib/ScriptReading.sol` | reading script operands |
-| `src/lib/Operator.sol` | single-operation helpers for operators, in place of the removed direct functions |
+| `src/lib/Operator.sol` | scripting helpers for operators |
 | `src/lib/Permissions.sol` | permission bits |
 | `src/lib/User.sol`, `src/lib/RailId.sol` | storage layout of accounts and rails |
-| `src/interfaces/IRail.sol` | the callback an operator implements |
+| `src/interfaces/IRail.sol` | optional rail operator callback |
 | `src/examples/` | usage examples, such as a one-step deposit relay |
 | `script/*.s.sol`, `vectors/` | the vector generators and their output |
 | `clients/ts` | the TypeScript client |
