@@ -299,8 +299,12 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
     /// @param increase moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool increase) internal {
         assembly ("memory-safe") {
-            //emit RailLockupAdjusted(stream.getRailId(), add ? int256(uint256(amount)) : -int256(uint256(amount)));
-            mstore(0, add(xor(amount, sub(increase, 1)), iszero(increase)))
+            // This does:
+            // emit RailLockupAdjusted(stream.getRailId(), add ? int256(uint256(amount)) : -int256(uint256(amount)));
+            // also tried: mstore(0, add(xor(amount, sub(increase, 1)), iszero(increase)))
+            // also tried: mstore(0, sub(mul(increase, add(amount, amount)), amount))
+            let f1 := sub(increase, 1)
+            mstore(0, xor(add(amount, f1), f1))
             log2(0, 32, 0x064ced61b5261d6f33da44422a54c6b02a34fd8217e5b84c47afe189e957a3ae, stream.slot)
         }
         if (increase) {
