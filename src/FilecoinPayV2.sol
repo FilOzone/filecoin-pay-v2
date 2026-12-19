@@ -294,8 +294,11 @@ contract FilecoinPayV2 is Extsload, IFilecoinPayV2 {
         }
     }
 
+    event RailLockupAdjusted(RailId indexed railId, int256 amount);
+
     /// @param add moves the payer's balance into the lockup; otherwise the lockup back to the payer
     function _lockup(Stream storage stream, Account storage from, uint128 amount, bool add) internal {
+        emit RailLockupAdjusted(stream.getRailId(), add ? int256(uint256(amount)) : -int256(uint256(amount)));
         if (add) {
             _debit(from, amount);
             unchecked {
