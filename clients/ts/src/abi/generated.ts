@@ -595,6 +595,25 @@ export const filecoinPayV2Abi = [
   },
   {
     "type": "event",
+    "name": "RailLockupAdjusted",
+    "inputs": [
+      {
+        "name": "railId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "RailId"
+      },
+      {
+        "name": "amount",
+        "type": "int256",
+        "indexed": false,
+        "internalType": "int256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "RailRateSet",
     "inputs": [
       {
